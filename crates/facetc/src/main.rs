@@ -488,6 +488,75 @@ fn main() {
                 process::exit(1);
             }
         }
+        "outline" => {
+            let src = match fs::read_to_string(file) {
+                Ok(s) => s,
+                Err(e) => {
+                    eprintln!("{{\"v\":1,\"ok\":false,\"err\":\"E_IO\",\"got\":\"{}\"}}", e);
+                    process::exit(1);
+                }
+            };
+            let prog = match load_program(file) {
+                Ok(p) => p,
+                Err(c) => process::exit(c),
+            };
+            let mut used_arenas: std::collections::HashSet<u32> = prog.meshes.iter().map(|m| m.arena_id).collect();
+            for t in &prog.ecs_tables {
+                used_arenas.insert(t.arena_id);
+            }
+            let used_shaders: std::collections::HashSet<u32> = prog
+                .stmts
+                .iter()
+                .filter(|st| st.op == "dr" || st.op == "rd_m" || st.op == "dm")
+                .filter_map(|st| st.args.first().and_then(|a| a.as_i64()).map(|v| v as u32))
+                .collect();
+            let arena_rows: Vec<String> = prog
+                .arenas
+                .iter()
+                .map(|a| format!("{{\"id\":{},\"bytes\":{}}}", a.id, a.bytes))
+                .collect();
+            let mesh_rows: Vec<String> = prog
+                .meshes
+                .iter()
+                .map(|m| format!("{{\"id\":{},\"kind\":{},\"arena\":{}}}", m.id, m.kind, m.arena_id))
+                .collect();
+            let shader_rows: Vec<String> = prog
+                .shaders
+                .iter()
+                .map(|sh| format!("{{\"id\":{},\"rough\":{},\"metal\":{},\"exp\":{}}}", sh.id, sh.roughness, sh.metallic, sh.exposure))
+                .collect();
+            let unused_arenas: Vec<String> = prog
+                .arenas
+                .iter()
+                .filter(|a| !used_arenas.contains(&a.id))
+                .map(|a| a.id.to_string())
+                .collect();
+            let has_2d = prog.stmts.iter().any(|st| st.op == "cv");
+            let has_video = prog.stmts.iter().any(|st| st.op == "an" || st.op == "kf");
+            let unused_shaders: Vec<String> = if used_shaders.is_empty() && !prog.shaders.is_empty() {
+                Vec::new()
+            } else {
+                prog.shaders
+                    .iter()
+                    .filter(|sh| !used_shaders.contains(&sh.id))
+                    .map(|sh| sh.id.to_string())
+                    .collect()
+            };
+            println!(
+                "{{\"v\":1,\"ok\":true,\"module\":\"{}\",\"caps\":{},\"est_tokens\":{},\"stmts\":{},\"has_2d_canvas\":{},\"has_video_anim\":{},\"arenas\":[{}],\"meshes\":[{}],\"shaders\":[{}],\"unused_arenas\":[{}],\"unused_shaders\":[{}]}}",
+                prog.header.id,
+                prog.caps,
+                estimate_tokens(&src),
+                prog.stmts.len(),
+                has_2d,
+                has_video,
+                arena_rows.join(","),
+                mesh_rows.join(","),
+                shader_rows.join(","),
+                unused_arenas.join(","),
+                unused_shaders.join(",")
+            );
+        }
         "stats" => {
             let src = match fs::read_to_string(file) {
                 Ok(s) => s,

@@ -84,6 +84,11 @@ pub fn apply_patches(source: &str, diags: &[Diagnostic]) -> (String, usize) {
 
     let mut applied = 0usize;
     let mut seen_replace_lines = std::collections::HashSet::new();
+    let delete_lines: std::collections::HashSet<usize> = patches
+        .iter()
+        .filter(|p| p.kind == "delete_line" && p.line > 0)
+        .map(|p| p.line)
+        .collect();
     let mut seen_delete_lines = std::collections::HashSet::new();
 
     // Pre-combine multiple cap-mask updates targeting the same `P` line
@@ -105,7 +110,7 @@ pub fn apply_patches(source: &str, diags: &[Diagnostic]) -> (String, usize) {
         }
         match p.kind.as_str() {
             "replace_line" => {
-                if !seen_replace_lines.insert(p.line) {
+                if delete_lines.contains(&p.line) || !seen_replace_lines.insert(p.line) {
                     continue;
                 }
                 if p.line <= lines.len() {

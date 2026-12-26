@@ -1,7 +1,7 @@
 ---
 name: facetpp
 description: >-
-  Cross-platform AI-native programming language (.gpp -> .gemb / .gwasm / C11 /
+  Cross-platform AI-native programming language (.fpp/.gpp -> .gemb / .gwasm / C11 /
   WGSL / GLSL / SVG) and engineering skill covering deterministic compilation,
   self-healing diagnostics, headless vision verification, reference-driven 3D
   modeling & PBR materials, rigging, cross-engine optimization, universal bug
