@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""gem_3dfind_prep.py — Extract, Inspect, Strip Broken Rigs, Normalize & 4-View Sheet Prep (Blender 5.3).
+"""facet_3dfind_prep.py — Extract, Inspect, Strip Broken Rigs, Normalize & 4-View Sheet Prep (Blender 5.x).
 Supports .glb, .gltf, .fbx, .obj, .blend, and .zip archives downloaded from Sketchfab/Poly Haven.
 ALWAYS outputs a labeled 2x2 contact_sheet.png so the AI visually confirms the model MATCHES
 what was requested (rejecting unrelated downloads!) before importing into any game.
@@ -76,13 +76,16 @@ def main():
     stem = args.name or os.path.splitext(os.path.basename(src))[0]
     bpy_script = os.path.join(out_dir, f"_prep_{stem}.py")
 
+    src_lit = json.dumps(src)
+    out_lit = json.dumps(out_dir)
+    stem_lit = json.dumps(stem)
     strip_flag = "True" if args.strip_rig else "False"
     code = f"""import bpy, math, os, json
 from mathutils import Vector
 
-src = r"{src}"
-out_dir = r"{out_dir}"
-stem = r"{stem}"
+src = {src_lit}
+out_dir = {out_lit}
+stem = {stem_lit}
 target_h = {args.target_height}
 max_tris = {args.max_tris}
 strip_rig = {strip_flag}
@@ -216,8 +219,16 @@ info = {{
 }}
 print("GEM_3DFIND_JSON:" + json.dumps(info))
 """
-    open(bpy_script, "w").write(code)
-    proc = subprocess.run(["blender", "--background", "--python", bpy_script], capture_output=True, text=True)
+    with open(bpy_script, "w", encoding="utf-8") as bf:
+        bf.write(code)
+    try:
+        proc = subprocess.run(["blender", "--background", "--python", bpy_script], capture_output=True, text=True, timeout=180)
+    except FileNotFoundError:
+        print(json.dumps({"ok": False, "err": "blender not found on PATH"}))
+        sys.exit(1)
+    except subprocess.TimeoutExpired:
+        print(json.dumps({"ok": False, "err": "blender prep timed out after 180s"}))
+        sys.exit(1)
     for line in proc.stdout.splitlines():
         if line.startswith("GEM_3DFIND_JSON:"):
             info = json.loads(line.split("GEM_3DFIND_JSON:", 1)[1])

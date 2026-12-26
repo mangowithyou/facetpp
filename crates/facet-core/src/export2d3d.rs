@@ -1,17 +1,37 @@
 use crate::ast::Program;
-use crate::base64_encode;
 use crate::vision::MeshData;
+use crate::{base64_encode, json_escape};
 use std::fmt::Write as _;
 
 fn fmt_color(hex: &str) -> String {
-    let h = hex.trim();
-    if h == "none" || h == "-" {
+    let h: String = hex
+        .trim()
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '#' | '-' | '.' | ',' | '(' | ')' | '%' | ' '))
+        .collect();
+    if h.is_empty() || h == "none" || h == "-" {
         "none".into()
-    } else if h.starts_with('#') {
-        h.to_string()
+    } else if h.starts_with('#') || h.starts_with("rgb") || h.starts_with("url(") {
+        h
     } else {
         format!("#{}", h)
     }
+}
+
+fn py_quote(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len() + 2);
+    out.push('"');
+    for ch in raw.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            _ => out.push(ch),
+        }
+    }
+    out.push('"');
+    out
 }
 
 /// Compile Facet++ v0.2/v0.5 2D vector opcodes (`cv`, `el`, `rc`, `ln`, `bz`, `pg`, `ar`, `tx`, `lg`) into standalone SVG.
@@ -174,7 +194,9 @@ pub fn emit_svg_from_program(prog: &Program) -> Option<String> {
                 let escaped = raw_text
                     .replace('&', "&amp;")
                     .replace('<', "&lt;")
-                    .replace('>', "&gt;");
+                    .replace('>', "&gt;")
+                    .replace('"', "&quot;")
+                    .replace('\'', "&#39;");
                 let _ = writeln!(
                     body,
                     "  <text x=\"{:.2}\" y=\"{:.2}\" fill=\"{}\" font-family=\"Inter, DejaVu Sans, sans-serif\" font-size=\"{:.2}\" font-weight=\"600\" text-anchor=\"{}\" dominant-baseline=\"central\">{}</text>",
@@ -235,8 +257,10 @@ pub fn mesh_to_obj(m: &MeshData) -> String {
 }
 
 /// Export a MeshData to a standalone valid glTF 2.0 JSON file with embedded base64 binary buffer.
+/// Includes `TEXCOORD_0` whenever `m.uvs.len() == m.verts.len()` so PBR textures map out of the box.
 pub fn mesh_to_gltf(m: &MeshData, name: &str) -> String {
-    let mut bin = Vec::<u8>::with_capacity(m.verts.len() * 32 + m.tris.len() * 12);
+    let has_uv = !m.verts.is_empty() && m.uvs.len() == m.verts.len();
+    let mut bin = Vec::<u8>::with_capacity(m.verts.len() * (if has_uv { 32 } else { 24 }) + m.tris.len() * 12);
     let mut min_p = [f32::INFINITY; 3];
     let mut max_p = [f32::NEG_INFINITY; 3];
     for v in &m.verts {
@@ -245,6 +269,10 @@ pub fn mesh_to_gltf(m: &MeshData, name: &str) -> String {
             max_p[k] = max_p[k].max(v[k]);
             bin.extend_from_slice(&v[k].to_le_bytes());
         }
+    }
+    if m.verts.is_empty() {
+        min_p = [0.0; 3];
+        max_p = [0.0; 3];
     }
     let pos_len = bin.len();
     let norm_off = pos_len;
@@ -255,6 +283,14 @@ pub fn mesh_to_gltf(m: &MeshData, name: &str) -> String {
         }
     }
     let norm_len = bin.len() - norm_off;
+    let uv_off = bin.len();
+    if has_uv {
+        for uv in &m.uvs {
+            bin.extend_from_slice(&uv[0].to_le_bytes());
+            bin.extend_from_slice(&uv[1].to_le_bytes());
+        }
+    }
+    let uv_len = bin.len() - uv_off;
     let idx_off = bin.len();
     for t in &m.tris {
         for &idx in t {
@@ -263,23 +299,24 @@ pub fn mesh_to_gltf(m: &MeshData, name: &str) -> String {
     }
     let idx_len = bin.len() - idx_off;
     let uri = format!("data:application/octet-stream;base64,{}", base64_encode(&bin));
-    format!(
-        "{{\"asset\":{{\"version\":\"2.0\",\"generator\":\"Facet++ v0.2\"}},\"scene\":0,\"scenes\":[{{\"nodes\":[0]}}],\"nodes\":[{{\"mesh\":0,\"name\":\"{}\"}}],\"meshes\":[{{\"name\":\"{}\",\"primitives\":[{{\"attributes\":{{\"POSITION\":0,\"NORMAL\":1}},\"indices\":2}}]}}],\"buffers\":[{{\"uri\":\"{}\",\"byteLength\":{}}}],\"bufferViews\":[{{\"buffer\":0,\"byteOffset\":0,\"byteLength\":{},\"target\":34962}},{{\"buffer\":0,\"byteOffset\":{},\"byteLength\":{},\"target\":34962}},{{\"buffer\":0,\"byteOffset\":{},\"byteLength\":{},\"target\":34963}}],\"accessors\":[{{\"bufferView\":0,\"componentType\":5126,\"count\":{},\"type\":\"VEC3\",\"min\":[{:.4},{:.4},{:.4}],\"max\":[{:.4},{:.4},{:.4}]}},{{\"bufferView\":1,\"componentType\":5126,\"count\":{},\"type\":\"VEC3\"}},{{\"bufferView\":2,\"componentType\":5125,\"count\":{},\"type\":\"SCALAR\"}}]}}",
-        name,
-        name,
-        uri,
-        bin.len(),
-        pos_len,
-        norm_off,
-        norm_len,
-        idx_off,
-        idx_len,
-        m.verts.len(),
-        min_p[0], min_p[1], min_p[2],
-        max_p[0], max_p[1], max_p[2],
-        m.verts.len(),
-        m.tris.len() * 3
-    )
+    let safe_name = json_escape(name);
+    if has_uv {
+        format!(
+            "{{\"asset\":{{\"version\":\"2.0\",\"generator\":\"Facet++ v0.2\"}},\"scene\":0,\"scenes\":[{{\"nodes\":[0]}}],\"nodes\":[{{\"mesh\":0,\"name\":\"{}\"}}],\"meshes\":[{{\"name\":\"{}\",\"primitives\":[{{\"attributes\":{{\"POSITION\":0,\"NORMAL\":1,\"TEXCOORD_0\":2}},\"indices\":3}}]}}],\"buffers\":[{{\"uri\":\"{}\",\"byteLength\":{}}}],\"bufferViews\":[{{\"buffer\":0,\"byteOffset\":0,\"byteLength\":{},\"target\":34962}},{{\"buffer\":0,\"byteOffset\":{},\"byteLength\":{},\"target\":34962}},{{\"buffer\":0,\"byteOffset\":{},\"byteLength\":{},\"target\":34962}},{{\"buffer\":0,\"byteOffset\":{},\"byteLength\":{},\"target\":34963}}],\"accessors\":[{{\"bufferView\":0,\"componentType\":5126,\"count\":{},\"type\":\"VEC3\",\"min\":[{:.4},{:.4},{:.4}],\"max\":[{:.4},{:.4},{:.4}]}},{{\"bufferView\":1,\"componentType\":5126,\"count\":{},\"type\":\"VEC3\"}},{{\"bufferView\":2,\"componentType\":5126,\"count\":{},\"type\":\"VEC2\"}},{{\"bufferView\":3,\"componentType\":5125,\"count\":{},\"type\":\"SCALAR\"}}]}}",
+            safe_name, safe_name, uri, bin.len(),
+            pos_len, norm_off, norm_len, uv_off, uv_len, idx_off, idx_len,
+            m.verts.len(), min_p[0], min_p[1], min_p[2], max_p[0], max_p[1], max_p[2],
+            m.verts.len(), m.verts.len(), m.tris.len() * 3
+        )
+    } else {
+        format!(
+            "{{\"asset\":{{\"version\":\"2.0\",\"generator\":\"Facet++ v0.2\"}},\"scene\":0,\"scenes\":[{{\"nodes\":[0]}}],\"nodes\":[{{\"mesh\":0,\"name\":\"{}\"}}],\"meshes\":[{{\"name\":\"{}\",\"primitives\":[{{\"attributes\":{{\"POSITION\":0,\"NORMAL\":1}},\"indices\":2}}]}}],\"buffers\":[{{\"uri\":\"{}\",\"byteLength\":{}}}],\"bufferViews\":[{{\"buffer\":0,\"byteOffset\":0,\"byteLength\":{},\"target\":34962}},{{\"buffer\":0,\"byteOffset\":{},\"byteLength\":{},\"target\":34962}},{{\"buffer\":0,\"byteOffset\":{},\"byteLength\":{},\"target\":34963}}],\"accessors\":[{{\"bufferView\":0,\"componentType\":5126,\"count\":{},\"type\":\"VEC3\",\"min\":[{:.4},{:.4},{:.4}],\"max\":[{:.4},{:.4},{:.4}]}},{{\"bufferView\":1,\"componentType\":5126,\"count\":{},\"type\":\"VEC3\"}},{{\"bufferView\":2,\"componentType\":5125,\"count\":{},\"type\":\"SCALAR\"}}]}}",
+            safe_name, safe_name, uri, bin.len(),
+            pos_len, norm_off, norm_len, idx_off, idx_len,
+            m.verts.len(), min_p[0], min_p[1], min_p[2], max_p[0], max_p[1], max_p[2],
+            m.verts.len(), m.tris.len() * 3
+        )
+    }
 }
 
 /// Emit a Blender 5.x compatible Python import + multi-view inspection render script.
@@ -289,10 +326,13 @@ pub fn emit_blender_script(obj_or_gltf_path: &str, out_dir: &str, name: &str) ->
     } else {
         "obj"
     };
+    let path_q = py_quote(obj_or_gltf_path);
+    let out_dir_q = py_quote(out_dir);
+    let name_q = py_quote(name);
     let import_line = if ext == "gltf" {
-        format!("bpy.ops.import_scene.gltf(filepath=r'{}')", obj_or_gltf_path)
+        format!("bpy.ops.import_scene.gltf(filepath={})", path_q)
     } else {
-        format!("bpy.ops.wm.obj_import(filepath=r'{}')", obj_or_gltf_path)
+        format!("bpy.ops.wm.obj_import(filepath={})", path_q)
     };
     format!(
         r#"import bpy, math, os
@@ -300,7 +340,9 @@ from mathutils import Vector
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
 {import_line}
-os.makedirs(r'{out_dir}', exist_ok=True)
+out_dir = {out_dir_q}
+asset_name = {name_q}
+os.makedirs(out_dir, exist_ok=True)
 
 objs = [o for o in bpy.context.scene.objects if o.type == 'MESH']
 if not objs:
@@ -362,14 +404,14 @@ rendered = []
 for tag, offset in views:
     cam.location = center + offset
     cam.rotation_euler = (center - cam.location).to_track_quat('-Z', 'Y').to_euler()
-    out_p = os.path.join(r'{out_dir}', f"{name}_{{tag}}.png")
+    out_p = os.path.join(out_dir, f"{{asset_name}}_{{tag}}.png")
     scene.render.filepath = out_p
     bpy.ops.render.render(write_still=True)
     rendered.append(out_p)
 
-blend_p = os.path.join(r'{out_dir}', f"{name}.blend")
+blend_p = os.path.join(out_dir, f"{{asset_name}}.blend")
 bpy.ops.wm.save_as_mainfile(filepath=blend_p)
-glb_p = os.path.join(r'{out_dir}', f"{name}.glb")
+glb_p = os.path.join(out_dir, f"{{asset_name}}.glb")
 bpy.ops.export_scene.gltf(filepath=glb_p, export_format='GLB')
 print("GEM_BLENDER_DONE", blend_p, glb_p, ",".join(rendered))
 "#
@@ -378,24 +420,73 @@ print("GEM_BLENDER_DONE", blend_p, glb_p, ",".join(rendered))
 
 /// Emit a Unity C# asset builder & MonoBehaviour controller referencing exported glTF/OBJ.
 pub fn emit_unity_script(name: &str, asset_file: &str) -> String {
+    let class_name: String = name.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+    let class_name = if class_name.is_empty() { "FacetAsset" } else { &class_name };
+    let safe_asset = json_escape(asset_file);
     format!(
-        "// Generated by Facet++ v0.2 — Unity Bridge\nusing UnityEngine;\n\npublic class {name}Controller : MonoBehaviour\n{{\n    public string gemAsset = \"{asset_file}\";\n    public float moveSpeed = 6.0f;\n    public float yawSpeed = 120.0f;\n\n    void Update()\n    {{\n        float h = Input.GetAxis(\"Horizontal\");\n        float v = Input.GetAxis(\"Vertical\");\n        transform.Rotate(0f, h * yawSpeed * Time.deltaTime, 0f);\n        transform.Translate(Vector3.forward * v * moveSpeed * Time.deltaTime);\n    }}\n}}\n"
+        "// Generated by Facet++ v0.2 — Unity Bridge\nusing UnityEngine;\n\npublic class {class_name}Controller : MonoBehaviour\n{{\n    public string gemAsset = \"{safe_asset}\";\n    public float moveSpeed = 6.0f;\n    public float yawSpeed = 120.0f;\n\n    void Update()\n    {{\n        float h = Input.GetAxis(\"Horizontal\");\n        float v = Input.GetAxis(\"Vertical\");\n        transform.Rotate(0f, h * yawSpeed * Time.deltaTime, 0f);\n        transform.Translate(Vector3.forward * v * moveSpeed * Time.deltaTime);\n    }}\n}}\n"
     )
 }
 
 /// Emit an Unreal Engine 5 Python Editor import & spawn script.
 pub fn emit_unreal_script(name: &str, asset_file: &str) -> String {
+    let asset_q = py_quote(asset_file);
+    let dest_q = py_quote(&format!("/Game/FacetPP/{}", name));
     format!(
-        "# Generated by Facet++ — Unreal Engine 4/5 Editor Bridge\nimport unreal\ntask = unreal.AssetImportTask()\ntask.filename = r\"{asset_file}\"\ntask.destination_path = \"/Game/FacetPP/{name}\"\ntask.automated = True\ntask.save = True\nunreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])\nprint(\"FACET_UNREAL_IMPORTED\", task.destination_path)\n"
+        "# Generated by Facet++ — Unreal Engine 4/5 Editor Bridge\nimport unreal\ntask = unreal.AssetImportTask()\ntask.filename = {asset_q}\ntask.destination_path = {dest_q}\ntask.automated = True\ntask.save = True\nunreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])\nprint(\"FACET_UNREAL_IMPORTED\", task.destination_path)\n"
     )
 }
 
 /// Emit a Godot 4.7 project.godot + main.tscn + main.gd referencing exported glTF/OBJ.
 pub fn emit_godot_files(name: &str) -> (String, String, String) {
+    let safe_name = json_escape(name);
     let project = format!(
-        "; Generated by Facet++ — Godot 4 Bridge\nconfig_version=5\n\n[application]\nconfig/name=\"{name}\"\nrun/main_scene=\"res://main.tscn\"\nconfig/features=PackedStringArray(\"4.3\")\n"
+        "; Generated by Facet++ — Godot 4 Bridge\nconfig_version=5\n\n[application]\nconfig/name=\"{safe_name}\"\nrun/main_scene=\"res://main.tscn\"\nconfig/features=PackedStringArray(\"4.3\")\n"
     );
     let tscn = "[gd_scene load_steps=2 format=3]\n[ext_resource type=\"Script\" path=\"res://main.gd\" id=\"1\"]\n[node name=\"Root\" type=\"Node3D\"]\nscript = ExtResource(\"1\")\n[node name=\"Sun\" type=\"DirectionalLight3D\" parent=\".\"]\ntransform = Transform3D(0.866,-0.25,0.433,0,0.866,0.5,-0.5,-0.433,0.75,0,12,8)\n[node name=\"Cam\" type=\"Camera3D\" parent=\".\"]\ntransform = Transform3D(1,0,0,0,0.92,0.39,0,-0.39,0.92,0,4,10)\n".to_string();
     let gd = "extends Node3D\n# Facet++ v0.2 Godot runtime controller\nfunc _ready() -> void:\n\tprint(\"GEM_GODOT_READY\")\n".to_string();
     (project, tscn, gd)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::checker::compile_source;
+
+    #[test]
+    fn test_svg_sanitizes_color_and_quotes() {
+        let src = "m s 1 16\nS 0 \"Hi \\\"x\\\" 'y'\"\ncv 64 64 \"000000\\\"onload=x\"\ntx 32 32 12 \"ff0000\\\"x\" middle 0\n";
+        let prog = compile_source("s", src).unwrap();
+        let svg = emit_svg_from_program(&prog).unwrap();
+        assert!(!svg.contains("onload=\""));
+        assert!(svg.contains("&quot;x&quot; &#39;y&#39;"));
+    }
+
+    #[test]
+    fn test_gltf_exports_uvs_escapes_name_and_handles_empty_mesh() {
+        let m = MeshData {
+            id: 0,
+            verts: vec![[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+            norms: vec![[0.0, 0.0, 1.0]; 3],
+            uvs: vec![[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]],
+            tris: vec![[0, 1, 2]],
+        };
+        let g = mesh_to_gltf(&m, "hero \"v1\"\\a");
+        assert!(g.contains("\"TEXCOORD_0\":2"));
+        assert!(g.contains("\"VEC2\""));
+        assert!(g.contains("hero \\\"v1\\\"\\\\a"));
+
+        let empty = MeshData { id: 1, verts: vec![], norms: vec![], uvs: vec![], tris: vec![] };
+        let ge = mesh_to_gltf(&empty, "empty");
+        assert!(!ge.contains("inf"));
+    }
+
+    #[test]
+    fn test_blender_and_unreal_scripts_escape_paths() {
+        let bpy = emit_blender_script("C:\\a'b\\m.gltf", "C:\\out'dir\\", "my \"prop\"");
+        assert!(bpy.contains("filepath=\"C:\\\\a'b\\\\m.gltf\""));
+        assert!(bpy.contains("asset_name = \"my \\\"prop\\\"\""));
+        let ue = emit_unreal_script("p\"1", "C:\\dir\\m.gltf");
+        assert!(ue.contains("task.filename = \"C:\\\\dir\\\\m.gltf\""));
+    }
 }

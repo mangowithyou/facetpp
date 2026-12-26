@@ -261,10 +261,11 @@ pub fn check_and_build(file: &str, stmts: Vec<RawStmt>) -> Result<Program, Vec<D
                 for c_atom in &s.args[4..] {
                     if let Some(cs) = c_atom.as_str_like() {
                         if cs.len() == 1 {
-                            let ch = cs.chars().next().unwrap();
-                            if col_type(ch).is_some() {
-                                cols.push(ch);
-                                continue;
+                            if let Some(ch) = cs.chars().next() {
+                                if col_type(ch).is_some() {
+                                    cols.push(ch);
+                                    continue;
+                                }
                             }
                         }
                     }

@@ -15,15 +15,32 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import urllib.parse
 import urllib.request
 
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-REF_ROOT = "/tmp/facetpp_refs"
+REF_ROOT = os.path.join(tempfile.gettempdir(), "facetpp_refs")
 UA = "facetpp-RefTool/0.3 (educational 2D/3D reference helper)"
-GEM_VISION = os.path.expanduser("~/.facet++/bin/facet-vision")
+
+
+def _find_vision_bin() -> str | None:
+    for name in ("facet-vision", "gem-vision"):
+        p = shutil.which(name)
+        if p:
+            return p
+    for env_k, fallback in (("FACETPP_HOME", "~/.facet++"), ("GEMPP_HOME", "~/.gem++")):
+        base = os.environ.get(env_k) or os.path.expanduser(fallback)
+        for name in ("facet-vision", "facet-vision.exe", "gem-vision", "gem-vision.exe"):
+            cand = os.path.join(base, "bin", name)
+            if os.path.exists(cand):
+                return cand
+    return None
+
+
+GEM_VISION = _find_vision_bin()
 
 
 def slugify(s: str) -> str:
@@ -141,11 +158,11 @@ def analyze_single_image(path: str) -> dict:
 
     # Optional cross-check via Facet++ `facet-vision`
     gem_vision_stats = None
-    if os.path.exists(GEM_VISION):
+    if GEM_VISION and os.path.exists(GEM_VISION):
         ppm_tmp = path + ".tmp.ppm"
         try:
             img.resize((min(w, 240), min(h, 240))).save(ppm_tmp, format="PPM")
-            out = subprocess.check_output([GEM_VISION, "image", ppm_tmp], text=True, stderr=subprocess.DEVNULL)
+            out = subprocess.check_output([GEM_VISION, "image", ppm_tmp], text=True, stderr=subprocess.DEVNULL, timeout=20)
             gem_vision_stats = json.loads(out.strip())
         except Exception:
             pass
