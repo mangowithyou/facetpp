@@ -39,13 +39,19 @@ public class BreakableProp : MonoBehaviour
         if (isExplosive)
         {
             Collider[] cols = Physics.OverlapSphere(hitPos, explosionRadius);
+            float safeRadius = Mathf.Max(0.01f, explosionRadius);
             foreach (var c in cols)
             {
-                if (c.gameObject == gameObject) continue;
+                if (c.attachedRigidbody == _rb || c.gameObject == gameObject) continue;
                 Rigidbody crb = c.attachedRigidbody;
-                if (crb != null) crb.AddExplosionForce(explosionForce, hitPos, explosionRadius, 1.2f);
-                var bp = c.GetComponent<BreakableProp>();
-                if (bp != null) bp.OnBulletHit(85f, c.transform.position, (c.transform.position - hitPos).normalized, 0f);
+                if (crb != null) crb.AddExplosionForce(explosionForce, hitPos, safeRadius, 1.2f);
+                var bp = c.GetComponentInParent<BreakableProp>();
+                if (bp != null && bp != this)
+                {
+                    Vector3 delta = c.transform.position - hitPos;
+                    float falloff = Mathf.Clamp01(1f - delta.magnitude / safeRadius);
+                    bp.OnBulletHit(85f * falloff, c.transform.position, delta.normalized, 0f);
+                }
             }
         }
 

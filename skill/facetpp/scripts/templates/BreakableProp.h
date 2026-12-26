@@ -27,5 +27,6 @@ public:
     void ApplyBulletImpact(const FVector& HitPoint, const FVector& ShotDir, float Damage);
 
 protected:
+    bool bBroken = false;
     void Shatter(const FVector& HitPoint);
 };

@@ -34,18 +34,24 @@ func _shatter(hit_pos: Vector3, hit_dir: Vector3) -> void:
 	_broken = true
 	shattered.emit(self, hit_pos)
 	var root := get_tree().current_scene
+	if root == null:
+		queue_free()
+		return
 	if is_explosive:
 		_explode(hit_pos)
+	var shared_mesh: Mesh = chunk_mesh if chunk_mesh else BoxMesh.new()
 	for i in range(debris_count):
 		var d := RigidBody3D.new()
+		var chunk_size := Vector3(randf_range(0.14, 0.30), randf_range(0.08, 0.18), randf_range(0.12, 0.28))
 		var mi := MeshInstance3D.new()
-		mi.mesh = chunk_mesh if chunk_mesh else BoxMesh.new()
+		mi.mesh = shared_mesh
+		if chunk_mesh == null:
+			mi.scale = chunk_size
 		if chunk_material:
 			mi.material_override = chunk_material
-		d.scale = Vector3(randf_range(0.14, 0.30), randf_range(0.08, 0.18), randf_range(0.12, 0.28))
 		var cs := CollisionShape3D.new()
 		var bs := BoxShape3D.new()
-		bs.size = Vector3.ONE
+		bs.size = chunk_size
 		cs.shape = bs
 		d.add_child(mi)
 		d.add_child(cs)

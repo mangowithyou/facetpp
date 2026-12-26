@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased (main)
+- **Breakable-prop template physics/re-entrancy fixes & prompt sync (`skill/facetpp/scripts/templates/*`, `adapters/SYSTEM_PROMPT.md`):**
+  - `breakable_prop.gd`: eliminated non-uniform `RigidBody3D.scale` (applies `chunk_size` to `BoxShape3D` and fallback mesh instead), hoisted shared debris `BoxMesh` out of the spawn loop, and guarded `current_scene == null`.
+  - `BreakableProp.cs`: skipped self child colliders via `c.attachedRigidbody == _rb`, switched to `GetComponentInParent<BreakableProp>()`, and added explosion distance falloff matching Godot.
+  - `BreakableProp.{h,cpp}`: added `bBroken` guard preventing double `Shatter()` calls and ignored non-positive damage.
+  - `adapters/SYSTEM_PROMPT.md`: updated `.fpp` / legacy `.gpp` phrasing and added `.tscn`/`.gdshader`/`.hlsl`/`.usf` to `facet-lift` usage.
 - **Code-lifter float parsing + `.tscn`/shader detection & IPC timeouts/bounded reads (`facet-lift`, `facet-ipc`):**
   - `facet-lift`: fixed `extract_floats()` to split `"0.5-0.25"` / `"1.2.3"` / `"--7"` cleanly, skip lone `"-"`, and filter non-finite floats; sliced `&low[idx..]` in `extract_float_after()`; added `.tscn` (`game_script`) and `.gdshader`/`.hlsl`/`.usf` detection (`test_extract_floats_edge_cases_and_extra_extensions`).
   - `facet-ipc`: replaced unbounded `read_line()` in Unix/TCP drivers with `read_line_bounded(..., 65536)`, added 5s read/write timeouts and `split_once(':')` header parsing in `run_ws_server()`, and JSON-escaped startup `addr`.

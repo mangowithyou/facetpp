@@ -13,6 +13,10 @@ ABreakableProp::ABreakableProp()
 
 void ABreakableProp::ApplyBulletImpact(const FVector& HitPoint, const FVector& ShotDir, float Damage)
 {
+    if (bBroken || Damage <= 0.0f)
+    {
+        return;
+    }
     if (Mesh)
     {
         Mesh->AddImpulseAtLocation(ShotDir.GetSafeNormal() * ImpulseScale * Damage, HitPoint);
@@ -26,6 +30,11 @@ void ABreakableProp::ApplyBulletImpact(const FVector& HitPoint, const FVector& S
 
 void ABreakableProp::Shatter(const FVector& HitPoint)
 {
+    if (bBroken)
+    {
+        return;
+    }
+    bBroken = true;
     // Replace with pooled debris chunks / Geometry Collection / Niagara burst.
     SetLifeSpan(0.05f);
 }
