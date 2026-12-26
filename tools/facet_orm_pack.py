@@ -15,7 +15,7 @@ def load_gray(path: str | None, size: tuple[int, int], fill: float, invert: bool
     if not path:
         arr = np.full((size[1], size[0]), int(round(fill * 255.0)), dtype=np.uint8)
         return (255 - arr) if invert else arr
-    if not os.path.exists(path):
+    if not os.path.isfile(path):
         raise FileNotFoundError(f"texture not found: {path}")
     with Image.open(path) as raw_im:
         img = raw_im.convert("L")
@@ -36,8 +36,12 @@ def main():
     args = ap.parse_args()
 
     try:
+        if not args.out or os.path.isdir(args.out):
+            raise ValueError(f"output path must be a file path: {args.out}")
+        if args.size < 0:
+            raise ValueError(f"--size must be >= 0 (got {args.size})")
         ref = next((p for p in (args.ao, args.rough, args.metal) if p), None)
-        if ref and not os.path.exists(ref):
+        if ref and not os.path.isfile(ref):
             raise FileNotFoundError(f"texture not found: {ref}")
         if args.size > 0:
             s_cap = max(1, min(args.size, 8192))

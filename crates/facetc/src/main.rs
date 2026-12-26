@@ -583,8 +583,8 @@ fn main() {
             }
             let mut used_shaders: std::collections::HashSet<u32> = prog.batches.iter().map(|b| b.2).collect();
             for st in &prog.stmts {
-                if st.op == "eb" {
-                    if let Some(sid) = st.args.get(2).and_then(|a| a.as_i64()).and_then(|v| u32::try_from(v).ok()) {
+                if st.op == "gw" {
+                    if let Some(sid) = st.args.first().and_then(|a| a.as_i64()).and_then(|v| u32::try_from(v).ok()) {
                         used_shaders.insert(sid);
                     }
                 }
@@ -612,15 +612,12 @@ fn main() {
                 .collect();
             let has_2d = prog.stmts.iter().any(|st| st.op == "cv");
             let has_video = prog.stmts.iter().any(|st| st.op == "an" || st.op == "kf");
-            let unused_shaders: Vec<String> = if used_shaders.is_empty() && !prog.shaders.is_empty() {
-                Vec::new()
-            } else {
-                prog.shaders
-                    .iter()
-                    .filter(|sh| !used_shaders.contains(&sh.id))
-                    .map(|sh| sh.id.to_string())
-                    .collect()
-            };
+            let unused_shaders: Vec<String> = prog
+                .shaders
+                .iter()
+                .filter(|sh| !used_shaders.contains(&sh.id))
+                .map(|sh| sh.id.to_string())
+                .collect();
             println!(
                 "{{\"v\":1,\"ok\":true,\"module\":\"{}\",\"caps\":{},\"est_tokens\":{},\"stmts\":{},\"has_2d_canvas\":{},\"has_video_anim\":{},\"arenas\":[{}],\"meshes\":[{}],\"shaders\":[{}],\"unused_arenas\":[{}],\"unused_shaders\":[{}]}}",
                 json_escape(&prog.header.id),

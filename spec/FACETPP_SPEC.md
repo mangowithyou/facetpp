@@ -12,7 +12,7 @@ Facet++ eliminates syntactic elements that exist solely for human aesthetics and
 1. **Minimal BPE token count per semantic operation**
    - Every opcode is a 1-to-3-character pure ASCII identifier (`m`, `P`, `A`, `E`, `G`, `F`, `k`, `add`, `es`, `eb`, `gm`, `gs`, `vi`, `vm`, `vc`, `ow`, `oc`, etc.).
    - No symbol soup (`~!@#$%^&*{}[];:()`). Modern BPE tokenizers (cl100k_base, o200k_base, SentencePiece variants) encode ` <single-ascii-letter>` and `<1..3-digit-int>` as 1 token each, while punctuation chains split into 1 token per glyph.
-   - Exactly **one valid syntactic form** per operation (canonical determinism). Zero synonyms, zero optional semicolons, zero optional commas, zero comments inside `.gpp` source units.
+   - Exactly **one valid syntactic form** per operation (canonical determinism). Zero synonyms, zero optional semicolons, zero optional commas, zero comments inside `.fpp` / legacy `.gpp` source units.
 2. **Flat, context-free SSA / Polish linear structure**
    - Every statement occupies exactly one line: `<opcode> <operand_0> <operand_1> ...`.
    - Zero nested expressions, zero indentation sensitivity, zero brace matching across 100k-line files.
@@ -41,7 +41,7 @@ Facet++ eliminates syntactic elements that exist solely for human aesthetics and
 ```ebnf
 program    := { line NL } [ line ] EOF ;
 line       := opcode { SP atom } ;
-opcode     := ALPHA [ ALPHA | DIGIT ] ;   (* canonical fixed table in §3 *)
+opcode     := ALPHA [ ALPHA | DIGIT ] [ ALPHA | DIGIT ] ;   (* canonical fixed table in §3 *)
 atom       := int | float | ident | string ;
 int        := [ "-" ] DIGIT { DIGIT } ;
 float      := [ "-" ] DIGIT { DIGIT } "." DIGIT { DIGIT } [ ("e"|"E") [ "-" ] DIGIT { DIGIT } ] ;
@@ -52,7 +52,7 @@ NL         := "\n" ;
 ```
 
 Rules:
-- Leading spaces, trailing spaces, tabs, multiple consecutive spaces, and empty lines are forbidden in strict canonical mode (the lexer records exact byte/token offset and emits `E_FORMAT` when violated, with one-turn patch; `facetc --lenient` is not permitted for strict `.gpp` modules so every AI emits identical output).
+- Leading spaces, trailing spaces, tabs, multiple consecutive spaces, and empty lines are forbidden in strict canonical mode (the lexer records exact byte/token offset and emits `E_FORMAT` when violated, with one-turn patch; `facetc --lenient` is not permitted for strict `.fpp`/`.gpp` modules so every AI emits identical output).
 - Note: a single trailing `\n` at EOF is canonical POSIX standard and permitted.
 - String literals are restricted to `S <str_id> "<text>"` (module metadata, asset keys, IPC paths, FFI symbol names).
 
@@ -151,7 +151,7 @@ Rules:
 | Opcode | Operands | Semantics |
 |---|---|---|
 | `G` | `<backend:int> <w:int> <h:int> <flags:int>` | Init GPU (`0`=auto/webgpu, `1`=vulkan, `2`=dx12, `3`=metal, `4`=webgl2, `5`=canvas2d, `6`=headless_sw). |
-| `gm` | `<mid:int> <kind:int> <aid:int> <p0:int> <p1:int> <p2:int>` | Synthesize mesh into arena (`0`=box, `1`=terrain_grid, `2`=cylinder, `3`=sphere, `4`=city_tower, `5`=vehicle_hull, `6`=npc_capsule, `7`=cursor_shard). |
+| `gm` | `<mid:int> <kind:int> <aid:int> <p0:int> <p1:int> <p2:int>` | Synthesize mesh into arena (`0`=box, `1`=terrain_grid, `2`=cylinder, `3`=sphere, `4`=city_tower, `5`=vehicle_hull, `6`=npc_capsule, `7`=cursor_shard, `8`=torus, `9`=cone, `10`=mascot_shell). |
 | `gs` | `<sid:int> <kind:int> <p0:int> <p1:int> <p2:int>` | Synthesize shader (`0`=pbr_lit, `1`=unlit_emissive, `2`=terrain_triplanar, `3`=cursor_glow_sdf, `4`=sky_atm). Params: `p0`=roughness 0..100, `p1`=metallic 0..100, `p2`=exposure 1..1000. |
 | `gl` | `<lid:int> <kind:int> <x:f> <y:f> <z:f> <intensity:f>` | Light (`0`=dir, `1`=point, `2`=spot, `3`=ambient). |
 | `gc` | `<px:f> <py:f> <pz:f> <tx:f> <ty:f> <tz:f> <fov:f> <near:f> <far:f>` | Camera intrinsics/extrinsics. |
@@ -249,9 +249,9 @@ For `gd <aid> <chunk_sz> <grid_r> <lod_n> <vram_mb>`:
 | Target | Emitter / Runtime | Graphics Backend | Status in v0.1 |
 |---|---|---|---|
 | Linux x86_64/ARM64 | `.c` (C11) -> `cc -O3` + `.gemb` VM | Vulkan (ABI contract) / Headless SW | **Implemented & natively compiled/benchmarked** |
-| Windows x86_64 | `.c` (C11) + Win32 layered overlay ABI (`gem_os_overlay.h`) | DX12 (ABI contract) / Headless SW | **Target contract + C11 source emitted** |
-| macOS ARM64/x86_64 | `.c` (C11) + AppKit `NSPanel` ABI (`gem_os_overlay.h`) | Metal (ABI contract) / Headless SW | **Target contract + C11 source emitted** |
-| Android / iOS / Consoles | `.c` (C11) + C-ABI FFI (`gem_ffi.h`) | Vulkan / Metal / Console RHI | **Target contract + C-ABI header** |
+| Windows x86_64 | `.c` (C11) + Win32 layered overlay ABI (`gem_os_overlay.h`, legacy ABI name) | DX12 (ABI contract) / Headless SW | **Target contract + C11 source emitted** |
+| macOS ARM64/x86_64 | `.c` (C11) + AppKit `NSPanel` ABI (`gem_os_overlay.h`, legacy ABI name) | Metal (ABI contract) / Headless SW | **Target contract + C11 source emitted** |
+| Android / iOS / Consoles | `.c` (C11) + C-ABI FFI (`gem_ffi.h`, legacy ABI name) | Vulkan / Metal / Console RHI | **Target contract + C-ABI header** |
 | Web (Browser) | `.gwasm` (valid WASM module + `gempp.gemb` custom section) + `facet-load.js` | WebGPU (WGSL emitted) -> WebGL2 -> Canvas2D auto fallback | **Implemented & validated** |
 
 ---
@@ -270,7 +270,7 @@ For `gd <aid> <chunk_sz> <grid_r> <lod_n> <vram_mb>`:
 
 ### `.gwasm` Browser-Loadable Bundle
 A **100% valid WebAssembly v1 binary** (`\0asm\x01\0\0\0`) containing:
-- Standard `type`, `function`, `export` sections exporting `gem_version() -> i32`, `gem_caps() -> i32`, `gem_tick_hash(seed: i32, steps: i32) -> i32`, and linear `memory` (1 page = 64 KB) so `WebAssembly.validate()` and `WebAssembly.instantiate()` succeed natively in every browser/Node runtime.
+- Standard `type`, `function`, `export` sections exporting legacy-compatible symbols `gem_version() -> i32`, `gem_caps() -> i32`, `gem_tick_hash(seed: i32, steps: i32) -> i32`, and linear `memory` (1 page = 64 KB) so `WebAssembly.validate()` and `WebAssembly.instantiate()` succeed natively in every browser/Node runtime.
 - A standard WASM **custom section** named `"gempp.gemb"` embedding the exact `.gemb` payload for full ECS/G/V/O execution inside `facet-load.js`.
 
 ---

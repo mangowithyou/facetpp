@@ -2,8 +2,8 @@
 
 ## 1. Rule: Do NOT Trust Pre-Rigged Downloaded Models
 Pre-rigged Sketchfab / web assets almost always break AI game pipelines (wrong scale `0.01`, flipped twist bones, Mixamo/Rigify/UE naming mismatches, broken rest poses, or detached skin weights).
-- **Default:** Prefer **static, un-rigged A-pose / T-pose meshes**. If a downloaded model ships with a messy armature, run `gem_3dfind_prep.py --strip-rig` to delete the external armature while keeping clean meshes & textures, then **rig it yourself** using `scripts/facet_rig_kit.py`.
-- **Exception:** Keep a pre-rigged model's skeleton ONLY if the user explicitly asks to preserve it AND you inspect its bone names, rest pose, and animation clips in Blender 5.3 first.
+- **Default:** Prefer **static, un-rigged A-pose / T-pose meshes**. If a downloaded model ships with a messy armature, run `facet-3dfind-prep --strip-rig` to delete the external armature while keeping clean meshes & textures, then **rig it yourself** using `scripts/facet_rig_kit.py`.
+- **Exception:** Keep a pre-rigged model's skeleton ONLY if the user explicitly asks to preserve it AND you inspect its bone names, rest pose, and animation clips in Blender first.
 
 ## 2. Mandatory FPS Viewmodel Rule: ALWAYS Show Arms Holding the Gun!
 **Never ship a floating gun in midair in any first-person game.**

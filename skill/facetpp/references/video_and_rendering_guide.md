@@ -21,8 +21,9 @@ Whenever generating or reviewing **animations, gameplay clips, cutscenes, or vid
 ## Fast Preview vs Final Render Workflow
 1. **Blockout Preview (seconds):**
    ```sh
-   facetc render scene.gpp -o build/preview.mp4 --fps 24 --frames 72 --w 480 --h 270 --audio build/sfx.wav --blender-py build/cycles_cam.py
+   facetc render scene.fpp -o build/preview.mp4 --fps 24 --frames 72 --w 480 --h 270 --audio build/sfx.wav --blender-py build/cycles_cam.py
    ```
+   Explicit output extensions (`.mp4`, `.webm`, `.gif`, `.mov`, `.mkv`) override the `an` opcode codec ID. Legacy `.gpp` inputs are also accepted.
    Verify with `ffprobe` (duration, resolution, `yuv420p`, audio stream) and inspect via native video input OR `facet-video-sheet --fps 4`.
 2. **Hero Cycles / EEVEE Final Render (Blender):**
    Run `--blender-py` inside Blender (`blender --background hero.blend --python build/cycles_cam.py`) with denoising ON (`use_denoising=True`), `samples=32–128`, `max_bounces=4–6`.

@@ -7,7 +7,7 @@
 | Keep High Quality (Looks AAA!) | Kill Pure Bloat (Zero Visual Gain, Massive FPS Hit!) |
 |---|---|
 | High-poly hero viewmodel guns (`8k–35k` tris), characters (`6k–25k` tris), smooth bevels & normal maps | `4×` shadow-casting `OmniLight3D`s (**each = 6 cubemap shadow passes/frame = 24 passes!**) |
-| Crisp `1024px–2048px` textures using **VRAM Compression** (`BPTC`/`S3TC` desktop, `ETC2`/`ASTC` mobile) | Uncompressed raw PNGs eating VRAM bandwidth & separate `AO + Rough + Metal` samplers (pack into **1 ORM texture** via `scripts/gem_orm_pack.py`!) |
+| Crisp `1024px–2048px` textures using **VRAM Compression** (`BPTC`/`S3TC` desktop, `ETC2`/`ASTC` mobile) | Uncompressed raw PNGs eating VRAM bandwidth & separate `AO + Rough + Metal` samplers (pack into **1 ORM texture** via `facet-orm-pack` / `scripts/facet_orm_pack.py`!) |
 | **`LightmapGI`** baked static bounce light + moody fog + ACES tonemap + subtle bloom | Real-time `SDFGI`/`SSIL`/`SSAO` + `msaa_3d=2` (4× MSAA) stacked on `forward_plus` on iGPU |
 | **Simple `BoxShape3D`/`CapsuleShape3D` physics** under high-poly visual meshes | `create_trimesh_collision()` on decorative high-poly props & static architecture |
 | **`MultiMeshInstance3D`** (1 draw call for hundreds of sandbags/debris/grass!) | Hundreds of individual `MeshInstance3D` nodes & un-shared material duplicates |

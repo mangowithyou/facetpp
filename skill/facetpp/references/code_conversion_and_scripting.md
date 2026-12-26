@@ -2,7 +2,7 @@
 
 ## Supported Conversion Modes (Auto-Detected by Extension & Content)
 1. **Python Compute Scripts (`*.py`) → Native C11 `-O3` Facet++**
-   - Detects loop/bitwise/accumulator scripts (e.g., Collatz, hash-mix, range sums) and emits real runnable `.gpp` functions (`D`, `lp`/`nl`, `wl`/`nw`, `B`/`L`/`J`, `add`/`sub`/`mul`/`ban`/`bor`/`xor`/`shl`/`shr`, `R`).
+   - Detects loop/bitwise/accumulator scripts (e.g., Collatz, hash-mix, range sums) and emits real runnable `.fpp` (legacy `.gpp`) functions (`D`, `lp`/`nl`, `wl`/`nw`, `B`/`L`/`J`, `add`/`sub`/`mul`/`ban`/`bor`/`xor`/`shl`/`shr`, `R`).
    - Compile natively: `facetc build out.fpp -o build` (legacy `.gpp` also accepted) → ~2 MB RSS, ~30–200× faster than CPython!
 2. **Game & Shader Scripts (`*.gd`, `*.cs`, `*.cpp`, `*.h`, `*.hpp`, `*.rs`, `*.wgsl`) → Canonical SoA ECS Facet++**
    - Maps `_physics_process`, `Update()`, Unreal `UCLASS`/`AActor`/`Tick`/`LineTraceSingleByChannel`/`AddImpulse`, Rust Bevy/`wgpu`, and WGSL into `E` SoA tables + `et` fixed timestep + `D 0` tick + `eb`/`gp`/`gr`/`go` + streaming hints.

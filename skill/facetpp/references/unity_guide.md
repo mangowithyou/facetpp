@@ -13,4 +13,4 @@ Always run `facet-perf-audit <unity_project_dir>` after generating or modifying 
 ## Shooting Games Checklist
 - Combine `Physics.Raycast` (or fast pooled projectiles) with **hitbox tags** (`Head`, `Body`, `Limb`) + surface impact sparks/decals.
 - Attach `Rigidbody` (`sleepThreshold = 0.08f`) + `scripts/templates/BreakableProp.cs` to crates, bottles, glass, barricade planks, and explosive red barrels so everything reacts physically when shot!
-- Convert C# gameplay loops to SoA ECS Facet++ prototypes with `facet-lift script.cs -o out.gpp`.
+- Convert C# gameplay loops to SoA ECS Facet++ prototypes with `facet-lift script.cs -o out.fpp`.

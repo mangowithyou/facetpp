@@ -7,10 +7,10 @@ Always pick the cheapest, sharpest tool for the question you are asking — and 
 | Exact hex colors & palette % from references | **Facet++ (`facet-ref`)** | Deterministic median-cut RGB→hex quantization; zero color guessing. |
 | Bounding box framing & width/height aspect ratio | **Facet++ (`facet-ref`)** | Exact pixel coordinates (`fg_bbox`, `subject_aspect_wh`). |
 | Left/right symmetry score of a face or model | **Facet++ (`facet-ref`)** | Computes exact flipped luminance MSE (`0.0–1.0`). |
-| Black/blown exposure or NaN shader pixels | **Facet++ (`facet-vision`)** | Exact 16-bin luminance histogram & `nan_pixels` counter in <1 ms. |
+| Black/blown exposure or NaN shader pixels | **Facet++ (`facet-vision image`)** | Exact 16-bin luminance histogram & `nan_pixels` counter in <1 ms (accepts `.ppm`, `.png`, `.jpg`, `.jpeg`, `.webp`, `.bmp`, `.tga`). |
 | Watertightness, non-manifold edges, flipped normals | **Facet++ (`facet-vision mesh`)** | Topological edge-count & signed-volume check; humans/VLMs miss single flipped tris. |
 | Pairwise AABB clipping / z-fighting | **Facet++ (`facetc inspect`)** | Exact penetration depth `d` across every entity pair. |
-| Frame-to-frame motion diff | **Facet++ (`facet-vision diff`)** | Exact MSE, PSNR, SSIM-lite, and changed-region AABB. |
+| Frame-to-frame motion diff | **Facet++ (`facet-vision diff`)** | Exact MSE, PSNR, SSIM-lite, and changed-region AABB (accepts `.ppm`, `.png`, `.jpg`, `.jpeg`, `.webp`, `.bmp`, `.tga`). |
 | "Does this match the target likeness and style?" | **Native (`read_file` PNG)** | Multimodal vision understands facial charm, likeness, and style. |
 | "Are the lighting mood and silhouette appealing?" | **Native (`read_file` PNG)** | Holistic aesthetic judgment across a contact sheet. |
 | "Are there tiny visual artifacts / ear-mask notches?" | **Native (`read_file` PNG)** | Catches subtle contour overlaps that global edge stats miss. |

@@ -1,6 +1,6 @@
-# Human Annotations for Pure Zero-Comment `.gpp` Examples
+# Human Annotations for Pure Zero-Comment `.fpp`/`.gpp` Examples
 
-Gem++ source units strictly forbid inline comments to minimize BPE token overhead and keep the grammar canonical. Human explanations live here.
+Facet++ source units strictly forbid inline comments to minimize BPE token overhead and keep the grammar canonical. Human explanations live here. Legacy `.gpp` filenames remain fully supported alongside `.fpp`.
 
 ## `examples/openworld_slice.gpp`
 - `m ow_slice 1 31` / `P 545`: module flags (native+wasm+webgpu+ipc+headless_v) and caps (`window + audio + gpu`).
@@ -15,11 +15,11 @@ Gem++ source units strictly forbid inline comments to minimize BPE token overhea
 
 ## `examples/gemini_cursor.gpp`
 - `P 563`: grants `window(1) + overlay(2) + ipc(16) + audio(32) + gpu(512)`.
-- `S 0 "unix:///tmp/gempp_cursor.sock"`: default Antigravity Unix-socket IPC endpoint.
+- `S 0 "unix:///tmp/gempp_cursor.sock"`: default Unix-socket IPC endpoint (retains the legacy socket name for backward compatibility).
 - `ow 320 320 23`: transparent (`1`) + click-through (`2`) + topmost (`4`) + cursor overlay (`16`).
 - `oc 0.5 0.5 1.05 20 1`: initial normalized cursor position, glow, trail length, expression state.
 - `ef 0 12 7 4`: 12 orbiting sparkle entities updated via `eb 0 5 0`.
-- See `runtime/gem_os_overlay.h` for native Win32/AppKit/Wayland/X11 bindings.
+- See `runtime/gem_os_overlay.h` (legacy ABI header) for native Win32/AppKit/Wayland/X11 bindings.
 
 ## `examples/broken_repair.gpp`
-Deliberately injects 6 compile-time errors covering shader bounds, VRAM budget, capability denial, use-after-move, type mismatch, and static arena OOB — all auto-repaired in one pass by `gemc patch`.
+Deliberately injects 6 compile-time errors covering shader bounds, VRAM budget, capability denial, use-after-move, type mismatch, and static arena OOB — all auto-repaired in one pass by `facetc patch`.

@@ -25,7 +25,7 @@ When `/facetpp` is invoked **without `/3dfind`**, sculpt high-effort, **high-tri
   iron_mat = hk.make_textured_pbr_mat("Iron", preset="metal",  base_hex="#5f666c", tex_dir=out_dir)
   ```
 - Presets emit **tileable** `albedo` (sRGB), `rough` (Non-Color), `normal` (Non-Color OpenGL), and `orm` (`R=AO, G=Rough, B=Metal`) PNGs wired straight into `ShaderNodeTexImage`!
-- For custom Cycles-baked assets, use strict colorspaces (`sRGB` for Base Color/Emission, `Non-Color` for Normal/Roughness/Metallic/AO) and pack via `scripts/gem_orm_pack.py --ao ... --rough ... --metal ... -o asset_orm.png`.
+- For custom Cycles-baked assets, use strict colorspaces (`sRGB` for Base Color/Emission, `Non-Color` for Normal/Roughness/Metallic/AO) and pack via `facet-orm-pack` (`scripts/facet_orm_pack.py --ao ... --rough ... --metal ... -o asset_orm.png`).
 - Always ensure UVs exist (`hk.box_project_uv(obj)` — also run automatically by `hk.finalize_and_export()`) → `transform_apply(rotation=True, scale=True)` → export `.glb` (`export_apply=True`).
 
 ## 4. Mandatory 4-View Dual Verification

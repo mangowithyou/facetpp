@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased (main)
+- **Compiler `outline` shader-liveness fix, ORM pack guards & spec/reference sync (`facetc`, `facet_orm_pack.py`, `spec/`, `skill/`, `examples/ANNOTATIONS.md`):**
+  - `facetc`: fixed `outline` shader liveness — `eb` arg `2` is the `dt` register (not a shader ID); now collects used shaders from `prog.batches` (`gi`) and `gw` arg `0`, and removed the guard that suppressed `unused_shaders` when zero shaders were referenced.
+  - `facet_orm_pack.py`: rejected negative `--size`, directory input paths, and empty/directory `--out` paths cleanly with JSON errors.
+  - `spec/FACETPP_SPEC.md`, `examples/ANNOTATIONS.md`, and 8 `skill/facetpp/references/*.md` guides: corrected EBNF opcode length (`1–3` chars), added `gm` kinds `8–10` (`torus`/`cone`/`mascot_shell`), removed stale `gem_orm_pack.py`/`gem_3dfind_prep.py`/`gemc` references, updated `.fpp/.gpp` wording, and documented R37 direct image-format support in `facet-vision` + video output-extension override.
 - **Native PNG/JPG/WebP support in `facet-vision` & video codec/NaN fixes (`facet-vision`, `video.rs`):**
   - `facet-vision`: added `load_any_image()` so `image` and `diff` accept `.png`/`.jpg`/`.jpeg`/`.webp`/`.bmp`/`.tga` directly via `magick`/`convert`/`ffmpeg` into PID/sequence-scoped temp PPMs (cleaned up immediately), and clamped `scene --frames` to `[1, 10_000]`.
   - `video.rs`: honored explicit output extension (`.mp4`/`.webm`/`.gif`/`.mov`/`.mkv`) ahead of `spec.codec` so e.g. rendering a GIF-declared `.fpp` to `.mp4` no longer fails inside `ffmpeg`, reaped `ffmpeg` if `stdin.take()` fails, and guarded non-finite camera FOV/light intensity/exposure and Blender `kf` coordinates.
