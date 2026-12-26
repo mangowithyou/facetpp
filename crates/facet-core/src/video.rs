@@ -160,9 +160,9 @@ pub fn render_video_ffmpeg(
         args.push("-i".into());
         args.push(ap.to_string());
     }
-    if ext == "webm" || spec.codec == 1 {
+    if ext == "webm" || (ext != "mp4" && ext != "gif" && ext != "mov" && ext != "mkv" && spec.codec == 1) {
         args.extend(["-c:v".into(), "libvpx-vp9".into(), "-pix_fmt".into(), "yuv420p".into(), "-crf".into(), "30".into()]);
-    } else if ext == "gif" || spec.codec == 2 {
+    } else if ext == "gif" || (ext != "mp4" && ext != "webm" && ext != "mov" && ext != "mkv" && spec.codec == 2) {
         args.extend(["-vf".into(), "split[s0][s1];[s0]palettegen[p];[s1][p]paletteuse".into()]);
     } else {
         args.extend(["-c:v".into(), "libx264".into(), "-preset".into(), "veryfast".into(), "-pix_fmt".into(), "yuv420p".into(), "-crf".into(), "22".into(), "-movflags".into(), "+faststart".into()]);
@@ -178,7 +178,10 @@ pub fn render_video_ffmpeg(
         .spawn()
         .map_err(|e| format!("failed to launch ffmpeg: {}", e))?;
 
-    let mut stdin = child.stdin.take().ok_or("no ffmpeg stdin")?;
+    let Some(mut stdin) = child.stdin.take() else {
+        let _ = child.wait();
+        return Err("no ffmpeg stdin".into());
+    };
 
     // Set up deterministic ECS world matching vm.rs
     let mut tables: HashMap<u32, EcsSoA> = HashMap::new();
@@ -203,10 +206,11 @@ pub fn render_video_ffmpeg(
             _ => {}
         }
     }
-    let (def_pos, def_tgt, fov_deg, near_p, far_p) = prog.camera.unwrap_or(([0.0, 14.0, 32.0], [0.0, 2.0, 0.0], 60.0, 0.5, 220.0));
+    let (def_pos, def_tgt, fov_raw, near_p, far_p) = prog.camera.unwrap_or(([0.0, 14.0, 32.0], [0.0, 2.0, 0.0], 60.0, 0.5, 220.0));
+    let fov_deg = if fov_raw.is_finite() { fov_raw.clamp(15.0, 130.0) } else { 60.0 };
     let light_dir = prog.lights.first().map(|l| norm3(l.pos)).unwrap_or_else(|| norm3([0.5, 0.9, 0.6]));
-    let light_int = prog.lights.first().map(|l| l.intensity).unwrap_or(1.25);
-    let exposure = prog.shaders.first().map(|s| s.exposure as f32 / 100.0).unwrap_or(1.15);
+    let light_int = prog.lights.first().map(|l| if l.intensity.is_finite() { l.intensity.max(0.0) } else { 1.25 }).unwrap_or(1.25);
+    let exposure = prog.shaders.first().map(|s| (s.exposure as f32 / 100.0).clamp(0.0, 16.0)).unwrap_or(1.15);
     let dt = 1.0f32 / spec.fps.max(1) as f32;
 
     let rgb_len = (spec.w as usize)
@@ -292,9 +296,10 @@ pub fn emit_blender_video_script(prog: &Program, out_mp4: &str) -> String {
     let _ = writeln!(s, "cam = bpy.data.objects.new('FacetVideoCam', cam_d)");
     let _ = writeln!(s, "sc.collection.objects.link(cam)");
     let _ = writeln!(s, "sc.camera = cam");
+    let ok_f = |v: f32, d: f32| if v.is_finite() { v } else { d };
     for kf in &spec.keyframes {
-        let _ = writeln!(s, "cam.location = Vector(({:.3}, {:.3}, {:.3}))", kf.pos[0], -kf.pos[2], kf.pos[1]);
-        let _ = writeln!(s, "tgt = Vector(({:.3}, {:.3}, {:.3}))", kf.tgt[0], -kf.tgt[2], kf.tgt[1]);
+        let _ = writeln!(s, "cam.location = Vector(({:.3}, {:.3}, {:.3}))", ok_f(kf.pos[0], 0.0), -ok_f(kf.pos[2], 30.0), ok_f(kf.pos[1], 12.0));
+        let _ = writeln!(s, "tgt = Vector(({:.3}, {:.3}, {:.3}))", ok_f(kf.tgt[0], 0.0), -ok_f(kf.tgt[2], 0.0), ok_f(kf.tgt[1], 2.0));
         let _ = writeln!(s, "cam.rotation_euler = (tgt - cam.location).to_track_quat('-Z', 'Y').to_euler()");
         let _ = writeln!(s, "cam.keyframe_insert('location', frame={})", kf.frame.max(1));
         let _ = writeln!(s, "cam.keyframe_insert('rotation_euler', frame={})", kf.frame.max(1));

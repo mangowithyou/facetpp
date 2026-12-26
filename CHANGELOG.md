@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased (main)
+- **Native PNG/JPG/WebP support in `facet-vision` & video codec/NaN fixes (`facet-vision`, `video.rs`):**
+  - `facet-vision`: added `load_any_image()` so `image` and `diff` accept `.png`/`.jpg`/`.jpeg`/`.webp`/`.bmp`/`.tga` directly via `magick`/`convert`/`ffmpeg` into PID/sequence-scoped temp PPMs (cleaned up immediately), and clamped `scene --frames` to `[1, 10_000]`.
+  - `video.rs`: honored explicit output extension (`.mp4`/`.webm`/`.gif`/`.mov`/`.mkv`) ahead of `spec.codec` so e.g. rendering a GIF-declared `.fpp` to `.mp4` no longer fails inside `ffmpeg`, reaped `ffmpeg` if `stdin.take()` fails, and guarded non-finite camera FOV/light intensity/exposure and Blender `kf` coordinates.
 - **Reference tool swarm-safety, 3D zip-bomb cap & skill consistency (`facet_ref.py`, `facet_3dfind_prep.py`, `SKILL.md`):**
   - `facet_ref.py`: replaced shared `path + ".tmp.ppm"` temp file with unique `tempfile.mkstemp()` (avoids swarm collisions) and wrapped `os.makedirs()`/`shutil.rmtree()` in JSON error handlers.
   - `facet_3dfind_prep.py`: added a `512 MiB` total unpacked-size zip-bomb cap before `zf.extractall()`.

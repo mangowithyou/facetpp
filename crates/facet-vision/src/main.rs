@@ -6,26 +6,59 @@ use facet_core::vision::{
 };
 use facet_core::vm::run_headless;
 use std::env;
+use std::ffi::OsStr;
 use std::fs;
 use std::path::Path;
 use std::process;
+use std::process::Command;
+
+fn load_any_image(path: &Path) -> Result<ImageBuffer, String> {
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+    if ext == "ppm" {
+        return ImageBuffer::read_ppm(path);
+    }
+    if !matches!(ext.as_str(), "png" | "jpg" | "jpeg" | "webp" | "bmp" | "tga") {
+        return ImageBuffer::read_ppm(path);
+    }
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let tmp = std::env::temp_dir().join(format!("facet_vision_{}_{}.ppm", process::id(), n));
+    let ok = if Command::new("magick").arg("-version").output().map(|o| o.status.success()).unwrap_or(false) {
+        Command::new("magick").args([path.as_os_str(), tmp.as_os_str()]).status().map(|s| s.success()).unwrap_or(false)
+    } else if Command::new("convert").arg("-version").output().map(|o| o.status.success()).unwrap_or(false) {
+        Command::new("convert").args([path.as_os_str(), tmp.as_os_str()]).status().map(|s| s.success()).unwrap_or(false)
+    } else {
+        Command::new("ffmpeg")
+            .args([OsStr::new("-hide_banner"), OsStr::new("-loglevel"), OsStr::new("error"), OsStr::new("-y"), OsStr::new("-i"), path.as_os_str(), OsStr::new("-f"), OsStr::new("image2"), tmp.as_os_str()])
+            .status()
+            .map(|s| s.success())
+            .unwrap_or(false)
+    };
+    if !ok {
+        let _ = fs::remove_file(&tmp);
+        return Err(format!("failed to decode '{}' (install ImageMagick or ffmpeg for PNG/JPG/WebP)", path.display()));
+    }
+    let res = ImageBuffer::read_ppm(&tmp);
+    let _ = fs::remove_file(&tmp);
+    res
+}
 
 fn main() {
     let args: Vec<String> = env::args().collect();
     if args.len() < 2 {
         eprintln!(
-            "usage: facet-vision <image <ppm> | mesh <obj> | diff <a.ppm> <b.ppm> | scene <gpp|gemb|gwasm> [--frames N] | selftest>"
+            "usage: facet-vision <image <ppm|png|jpg|webp> | mesh <obj> | diff <a> <b> | scene <fpp|gpp|gemb|gwasm> [--frames N] | selftest>"
         );
         process::exit(2);
     }
     match args[1].as_str() {
         "image" => {
             let Some(arg2) = args.get(2) else {
-                eprintln!("{{\"ok\":false,\"err\":\"usage: facet-vision image <ppm>\"}}");
+                eprintln!("{{\"ok\":false,\"err\":\"usage: facet-vision image <ppm|png|jpg|webp>\"}}");
                 process::exit(2);
             };
             let p = Path::new(arg2);
-            let img = ImageBuffer::read_ppm(p).unwrap_or_else(|e| {
+            let img = load_any_image(p).unwrap_or_else(|e| {
                 eprintln!("{{\"ok\":false,\"err\":\"{}\"}}", json_escape(&e));
                 process::exit(1);
             });
@@ -51,15 +84,15 @@ fn main() {
         }
         "diff" => {
             let (Some(arg2), Some(arg3)) = (args.get(2), args.get(3)) else {
-                eprintln!("{{\"ok\":false,\"err\":\"usage: facet-vision diff <a.ppm> <b.ppm>\"}}");
+                eprintln!("{{\"ok\":false,\"err\":\"usage: facet-vision diff <a.ppm|png|jpg> <b.ppm|png|jpg>\"}}");
                 process::exit(2);
             };
-            let a = ImageBuffer::read_ppm(Path::new(arg2))
+            let a = load_any_image(Path::new(arg2))
                 .unwrap_or_else(|e| {
                     eprintln!("{{\"ok\":false,\"err\":\"{}\"}}", json_escape(&e));
                     process::exit(1);
                 });
-            let b = ImageBuffer::read_ppm(Path::new(arg3))
+            let b = load_any_image(Path::new(arg3))
                 .unwrap_or_else(|e| {
                     eprintln!("{{\"ok\":false,\"err\":\"{}\"}}", json_escape(&e));
                     process::exit(1);
@@ -113,8 +146,9 @@ fn main() {
             let frames: usize = args
                 .windows(2)
                 .find(|w| w[0] == "--frames")
-                .and_then(|w| w[1].parse().ok())
-                .unwrap_or(12);
+                .and_then(|w| w[1].parse::<usize>().ok())
+                .unwrap_or(12)
+                .clamp(1, 10_000);
             let res = run_headless(&prog, 42, frames);
             println!("{}", res.manifest_json);
         }
