@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased (main)
+- **SFX zero-duration & reference-analyzer edge-case fixes (`facet_sfx_gen.py`, `facet_ref.py`):**
+  - `facet_sfx_gen.py`: guarded `max(dur, 1e-4)` in `synth_zombie_groan()` and `synth_bunker_ambience()` to eliminate zero-division/NaN when `dur == 0`.
+  - `facet_ref.py`: guarded `< 3x3` images against empty-slice `NaN` edge density, safely checked `getpalette()` length/None on tiny solid-color images, closed `Image.open` and `manifest.json` handles via `with`, and handled missing/corrupt inputs cleanly with JSON error + exit `1` in `cmd_analyze()`.
 - **Video render safety & CLI JSON/binary polish (`video.rs`, `facetc`, `facet-vision`):**
   - `video.rs`: guarded negative `an`/`au` string IDs via `u32::try_from`, clamped override video dimensions (`<= 3840x2160`), `fps` (`[1, 120]`), `frames` (`[1, 3600]`), `td.cap <= 100_000`, and negative `ef` counts, checked `rgb_buf` allocation overflow, rejected directory output paths before spawning `ffmpeg`, and reaped `ffmpeg` on write errors to prevent zombie processes.
   - `facetc`: wrapped all JSON error/path/module outputs in `json_escape()` (fixes malformed JSON on Windows backslash paths), added `.gemb`/`.gwasm` support to `facetc stats` (avoids UTF-8 `read_to_string` failure), rejected directory paths in `facetc render`, used `out.display()` for `--blender-py`, and matched `.fpp`/`.gpp`/`.gemb`/`.gwasm` case-insensitively.

@@ -60,9 +60,10 @@ def http_download_image(url: str, dest: str, timeout: int = 12) -> bool:
         req = urllib.request.Request(url, headers={"User-Agent": UA})
         with urllib.request.urlopen(req, timeout=timeout) as r:
             data = r.read(8 * 1024 * 1024)
-        img = Image.open(io.BytesIO(data)).convert("RGB")
-        img.thumbnail((640, 640), Image.Resampling.LANCZOS)
-        img.save(dest, format="PNG")
+        with Image.open(io.BytesIO(data)) as raw_im:
+            img = raw_im.convert("RGB")
+            img.thumbnail((640, 640), Image.Resampling.LANCZOS)
+            img.save(dest, format="PNG")
         return True
     except Exception:
         return False
@@ -140,20 +141,25 @@ def analyze_single_image(path: str) -> dict:
     sym_mse = float(np.mean((luma - flipped) ** 2))
     symmetry = round(max(0.0, 1.0 - np.sqrt(sym_mse) * 2.0), 3)
 
-    # Edge density (simple Sobel-style gradient)
-    gx = np.abs(luma[:, 2:] - luma[:, :-2])[1:-1, :]
-    gy = np.abs(luma[2:, :] - luma[:-2, :])[:, 1:-1]
-    edge_density = round(float((np.sqrt(gx * gx + gy * gy) > 0.12).mean()), 4)
+    # Edge density (simple Sobel-style gradient; guard tiny <3x3 images)
+    if h >= 3 and w >= 3:
+        gx = np.abs(luma[:, 2:] - luma[:, :-2])[1:-1, :]
+        gy = np.abs(luma[2:, :] - luma[:-2, :])[:, 1:-1]
+        edge_density = round(float((np.sqrt(gx * gx + gy * gy) > 0.12).mean()), 4)
+    else:
+        edge_density = 0.0
 
     # Quantized top-6 dominant hex palette via PIL median cut on small thumbnail
     small = img.resize((96, 96), Image.Resampling.BILINEAR)
     pal_img = small.quantize(colors=6, method=Image.Quantize.MEDIANCUT)
-    raw_pal = pal_img.getpalette()[:18]
+    raw_pal = (pal_img.getpalette() or [])[:18]
     counts = pal_img.getcolors() or []
     counts.sort(reverse=True)
     total_px = sum(c for c, _ in counts) or 1
     palette = []
     for cnt, idx in counts[:6]:
+        if idx * 3 + 2 >= len(raw_pal):
+            continue
         r, g, b = raw_pal[idx * 3 : idx * 3 + 3]
         palette.append({"hex": f"#{r:02x}{g:02x}{b:02x}", "pct": round(100.0 * cnt / total_px, 1)})
 
@@ -279,14 +285,23 @@ def cmd_fetch(args):
         "cleanup_cmd": f"facet-ref clean {slug}",
     }
     manifest_p = os.path.join(out_dir, "manifest.json")
-    open(manifest_p, "w").write(json.dumps(manifest, indent=2))
+    with open(manifest_p, "w", encoding="utf-8") as mf:
+        mf.write(json.dumps(manifest, indent=2))
     print(json.dumps(manifest, indent=2))
 
 
 def cmd_analyze(args):
+    if not os.path.exists(args.path):
+        print(json.dumps({"ok": False, "err": f"path not found: {args.path}"}))
+        sys.exit(1)
     paths = []
     if os.path.isdir(args.path):
-        for fn in sorted(os.listdir(args.path)):
+        try:
+            entries = sorted(os.listdir(args.path))
+        except OSError as e:
+            print(json.dumps({"ok": False, "err": str(e)}))
+            sys.exit(1)
+        for fn in entries:
             if fn.lower().endswith((".png", ".jpg", ".jpeg", ".webp", ".ppm")) and fn != "contact_sheet.png":
                 paths.append(os.path.join(args.path, fn))
     else:
@@ -296,9 +311,13 @@ def cmd_analyze(args):
         sys.exit(1)
     out_dir = os.path.dirname(os.path.abspath(paths[0]))
     sheet = os.path.join(out_dir, "contact_sheet.png") if len(paths) > 1 else ""
-    if sheet:
-        build_contact_sheet(paths, sheet, cols=min(3, len(paths)))
-    analyses = [analyze_single_image(p) for p in paths]
+    try:
+        if sheet:
+            build_contact_sheet(paths, sheet, cols=min(3, len(paths)))
+        analyses = [analyze_single_image(p) for p in paths]
+    except Exception as e:
+        print(json.dumps({"ok": False, "err": str(e)}))
+        sys.exit(1)
     print(json.dumps({
         "ok": True,
         "count": len(analyses),

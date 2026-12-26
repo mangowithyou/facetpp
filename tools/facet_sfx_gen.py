@@ -113,7 +113,7 @@ def synth_zombie_groan(seed: int, dur: float = 0.85, base_f: float = 95.0) -> np
     rng = np.random.default_rng(seed)
     n = int(SR * dur)
     t = np.arange(n, dtype=np.float32) / SR
-    u = t / dur
+    u = t / max(dur, 1e-4)
     f = base_f * (1.0 + 0.18 * np.sin(u * np.pi)) * (1.0 + 0.04 * np.sin(2.0 * np.pi * 6.5 * t))
     ph = np.cumsum(2.0 * np.pi * f / SR)
     # Rich formant-like sawtooth + raspy breath noise filtered through dual vocal formants
@@ -142,7 +142,7 @@ def synth_bunker_ambience(seed: int = 115, dur: float = 6.0) -> np.ndarray:
     t = np.arange(n, dtype=np.float32) / SR
     l = biquad_filter(rng.uniform(-1, 1, n).astype(np.float32), "lowpass", 320.0, 0.7)
     r = biquad_filter(rng.uniform(-1, 1, n).astype(np.float32), "lowpass", 340.0, 0.7)
-    wind = 0.6 + 0.4 * np.sin(2.0 * np.pi * t / dur)
+    wind = 0.6 + 0.4 * np.sin(2.0 * np.pi * t / max(dur, 1e-4))
     hum = 0.08 * np.sin(2.0 * np.pi * 55.0 * t) + 0.04 * np.sin(2.0 * np.pi * 82.41 * t)
     stereo = np.stack([l * wind * 0.8 + hum, r * wind * 0.8 + hum], axis=1)
     # Crossfade loop seam (last 0.25s into first 0.25s; clamped safely for short durations)
