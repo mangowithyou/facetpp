@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased (main)
+- **Packaged `facetpp-setup` binary discovery, release shim fallbacks & config/loader safety (`setup.py`, `release.yml`, `facet_game_opt.py`, `facet-load.js`):**
+  - `setup.py`: fixed `--skip-build` so packaged releases (`.deb`, `.rpm`, `.pkg`, `.AppImage`, `.tar.gz`, `.zip`) locate prebuilt binaries across `target/release/`, `bin/`, `<pkg>/usr/bin/`, and `PATH` instead of failing on missing `target/release/`, and skipped self-copy when source and destination resolve to the same file.
+  - `release.yml`: added `python3`/`python` fallback on POSIX `facetpp-setup`/`AppRun` shims and `python`/`py -3` (`goto`-based, no delayed-expansion bug) fallback on Windows `facetpp-setup.cmd`.
+  - `facet_game_opt.py`: preserved original `.bak` backups on repeated `--write-optimized` runs, added `isfile`/32 MiB/`OSError` guards to `analyze_config`, `analyze_log`, and `analyze_csv`, and avoided redundant `txt.lower()` / shadowed `_` variable.
+  - `web/facet-load.js`: validated GEMB header `bodyLen === u8.length - 24` and checked exported WASM function types before invoking them.
 - **Enriched `facetc stats` & macOS Low Power Mode regex fix (`facetc`, `facet_clock_tune.py`):**
   - `facetc stats`: added `fns`, `ffi_imports`, `strings`, `has_stream`, and `est_vram_mb` fields to JSON output for module budgeting.
   - `facet_clock_tune.py`: replaced exact-whitespace `"lowpowermode         1"` substring match on macOS `pmset -g custom` with whitespace-agnostic regex `\blowpowermode\s+1\b`.

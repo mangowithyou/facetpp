@@ -128,9 +128,9 @@ def diagnose_gamemode() -> dict:
     gm_run = shutil.which("gamemoderun")
     rc_s, status_out = _run(["gamemoded", "-s"]) if gm_bin else (127, "missing")
     rc_u, unit_out = _run(["systemctl", "--user", "is-active", "gamemoded"]) if shutil.which("systemctl") else (127, "missing")
-    rc_env, _ = _run(["ldconfig", "-p"])
-    has_64 = "libgamemodeauto.so.0" in _ if rc_env == 0 else False
-    has_32 = bool(re.search(r"libgamemodeauto\.so\.0.*\(libc6(?!,x86-64)", _)) if rc_env == 0 else False
+    rc_env, ld_out = _run(["ldconfig", "-p"])
+    has_64 = "libgamemodeauto.so.0" in ld_out if rc_env == 0 else False
+    has_32 = bool(re.search(r"libgamemodeauto\.so\.0.*\(libc6(?!,x86-64)", ld_out)) if rc_env == 0 else False
     ini_paths = [p for p in ("/etc/gamemode.ini", os.path.expanduser("~/.config/gamemode.ini")) if os.path.exists(p)]
     gov = "unknown"
     try:
@@ -275,10 +275,15 @@ KNOWN_STEAM_APPS = {
 
 
 def analyze_config(path: str, game: str = "auto", write_out: str | None = None, profile: str = "balanced") -> dict:
-    if not os.path.exists(path):
+    if not os.path.isfile(path):
         return {"ok": False, "err": f"file not found: {path}"}
-    with open(path, "rb") as f:
-        raw = f.read()
+    try:
+        if os.path.getsize(path) > 32 * 1024 * 1024:
+            return {"ok": False, "err": f"config file exceeds 32 MiB limit: {path}"}
+        with open(path, "rb") as f:
+            raw = f.read()
+    except OSError as e:
+        return {"ok": False, "err": f"cannot read config: {e}"}
     orig_enc = "utf-8"
     if raw.startswith((b"\xff\xfe", b"\xfe\xff")) or (b"\x00" in raw[:120] and len(raw) > 8):
         orig_enc = "utf-16"
@@ -293,7 +298,7 @@ def analyze_config(path: str, game: str = "auto", write_out: str | None = None, 
         tl = txt.lower()
         if "rage__fwui" in tl or "treetessellation" in tl or "ksettingapi_vulkan" in tl:
             game = "rdr2"
-        elif "raytracingquality" in txt.lower() or ("volumetriceffectquality" in txt.lower() and ext == ".xml"):
+        elif "raytracingquality" in tl or ("volumetriceffectquality" in tl and ext == ".xml"):
             game = "eldenring"
         elif "darksoulsiii" in path.lower() or ("volumetriceffectquality" not in txt.lower() and "ssao" in txt.lower() and "depthoffield" in txt.lower() and ext == ".xml"):
             game = "ds3"
@@ -452,7 +457,8 @@ def analyze_config(path: str, game: str = "auto", write_out: str | None = None, 
         os.makedirs(os.path.dirname(out_abs) or ".", exist_ok=True)
         if os.path.exists(out_abs):
             backup = out_abs + ".bak"
-            shutil.copy2(out_abs, backup)
+            if not os.path.exists(backup):
+                shutil.copy2(out_abs, backup)
         fd, tmp_abs = tempfile.mkstemp(dir=os.path.dirname(out_abs) or ".", prefix=".facet_cfg_")
         try:
             if isinstance(changed, bytes):
@@ -509,10 +515,13 @@ LOG_PATTERNS = [
 
 
 def analyze_log(path: str) -> dict:
-    if not os.path.exists(path):
+    if not os.path.isfile(path):
         return {"ok": False, "err": f"log not found: {path}"}
-    with open(path, encoding="utf-8", errors="replace") as f:
-        lines = f.read().splitlines()
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            lines = f.read().splitlines()
+    except OSError as e:
+        return {"ok": False, "err": f"cannot read log: {e}"}
     hits = []
     for sev, key, pat, fix in LOG_PATTERNS:
         rx = re.compile(pat, re.I)
@@ -540,14 +549,18 @@ def _pct(vals: list[float], p: float) -> float:
 
 
 def analyze_csv(path: str) -> dict:
-    if not os.path.exists(path):
+    if not os.path.isfile(path):
         return {"ok": False, "err": f"csv not found: {path}"}
     fts = []
     vrams = []
     rams = []
     cpus = []
     gpus = []
-    with open(path, encoding="utf-8", errors="replace") as f:
+    try:
+        f_ctx = open(path, encoding="utf-8", errors="replace")
+    except OSError as e:
+        return {"ok": False, "err": f"cannot read csv: {e}"}
+    with f_ctx as f:
         # Skip MangoHud metadata preamble lines (os,cpu,gpu...) if present
         pos = f.tell()
         first = f.readline()

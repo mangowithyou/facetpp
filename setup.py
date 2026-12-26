@@ -465,6 +465,20 @@ def try_install_prebuilt(sysinfo: dict[str, Any], dry_run: bool) -> bool:
         return False
 
 
+def _find_prebuilt_bin(name: str, ext: str) -> Path | None:
+    """Locate prebuilt Rust binary in source build, portable archive, system package, or PATH."""
+    candidates = [
+        ROOT / "target" / "release" / (name + ext),
+        ROOT / "bin" / (name + ext),
+        ROOT.parent.parent / "bin" / (name + ext),
+    ]
+    for c in candidates:
+        if c.is_file():
+            return c
+    which = shutil.which(name + ext)
+    return Path(which) if which else None
+
+
 def build_and_install_core(skip_build: bool, dry_run: bool, prebuilt_installed: bool = False) -> bool:
     ext = ".exe" if os.name == "nt" else ""
     if not skip_build and not prebuilt_installed:
@@ -491,14 +505,16 @@ def build_and_install_core(skip_build: bool, dry_run: bool, prebuilt_installed: 
 
     if not prebuilt_installed:
         for b in RUST_BINS:
-            src = ROOT / "target" / "release" / (b + ext)
+            src = _find_prebuilt_bin(b, ext) if skip_build else (ROOT / "target" / "release" / (b + ext))
             dst = GEM_BIN / (b + ext)
             if dry_run:
-                print(f"  [dry-run] install {src} -> {dst}")
+                print(f"  [dry-run] install {src or (ROOT / 'target' / 'release' / (b + ext))} -> {dst}")
                 continue
-            if not src.exists():
-                print(f"[!] Missing built binary: {src}", file=sys.stderr)
+            if src is None or not src.is_file():
+                print(f"[!] Missing built binary for {b}{ext} (checked target/release, bin, package bin, PATH)", file=sys.stderr)
                 return False
+            if dst.exists() and src.resolve() == dst.resolve():
+                continue
             _install_file_atomic(src, dst, executable=True)
 
     # Install legacy Gem++ compatibility shims (gemc / gem-*)

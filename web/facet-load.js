@@ -61,7 +61,8 @@
     const nArena = dv.getUint16(o, true); o += 2;
     const nTbl = dv.getUint16(o, true); o += 2;
     const nFn = dv.getUint16(o, true); o += 2;
-    o += 4; // bodyLen
+    const bodyLen = dv.getUint32(o, true); o += 4;
+    if (bodyLen !== u8.length - 24) throw new Error(`Bad GEMB bodyLen (${bodyLen} != ${u8.length - 24})`);
     const need = (n, what) => {
       if (n < 0 || o + n > u8.length) throw new Error(`Truncated GEMB ${what}`);
     };
@@ -244,7 +245,9 @@
       try {
         const inst = await WebAssembly.instantiate(wasm, {});
         const ex = inst.instance.exports;
-        wasmInfo = { version: ex.gem_version(), caps: ex.gem_caps(), hash: ex.gem_tick_hash(42, 12) >>> 0 };
+        if (typeof ex.gem_version === "function" && typeof ex.gem_caps === "function" && typeof ex.gem_tick_hash === "function") {
+          wasmInfo = { version: ex.gem_version(), caps: ex.gem_caps(), hash: ex.gem_tick_hash(42, 12) >>> 0 };
+        }
       } catch (_) {}
     }
     const meta = gemb ? decodeGemb(gemb) : { module: "wasm", caps: 0, hz: 60, arenas: [], tables: [], meshes: [], shaders: [], cam: { pos: [0, 14, 32], tgt: [0, 2, 0], fov: 60 }, stream: null, spawns: [], bytes: buf.byteLength };

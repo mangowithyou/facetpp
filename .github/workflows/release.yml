@@ -110,7 +110,13 @@ jobs:
             for x in vision lift ipc mcp; do ln -sf "facet-$x" "$DEB_ROOT/usr/bin/gem-$x"; done
             cp -r dist/facetpp/tools dist/facetpp/skill dist/facetpp/adapters dist/facetpp/spec dist/facetpp/examples dist/facetpp/runtime dist/facetpp/web "$DEB_ROOT/usr/share/facetpp/"
             cp dist/facetpp/setup.py dist/facetpp/llms.txt dist/facetpp/README.md dist/facetpp/LICENSE "$DEB_ROOT/usr/share/facetpp/"
-            printf '#!/bin/sh\nexec python3 /usr/share/facetpp/setup.py --skip-build "$@"\n' > "$DEB_ROOT/usr/bin/facetpp-setup"
+            cat > "$DEB_ROOT/usr/bin/facetpp-setup" <<'EOF'
+          #!/bin/sh
+          if command -v python3 >/dev/null 2>&1; then exec python3 /usr/share/facetpp/setup.py --skip-build "$@"; fi
+          if command -v python >/dev/null 2>&1; then exec python /usr/share/facetpp/setup.py --skip-build "$@"; fi
+          echo "Error: Python 3 is required to run facetpp-setup." >&2
+          exit 1
+          EOF
             chmod 755 "$DEB_ROOT/usr/bin/facetpp-setup"
             cat > "$DEB_ROOT/DEBIAN/control" <<EOF
           Package: facetpp
@@ -160,7 +166,7 @@ jobs:
           for f in setup.py llms.txt README.md LICENSE; do
             cp "$PWD/dist/facetpp/\$f" "%{buildroot}/usr/share/facetpp/"
           done
-          printf '#!/bin/sh\nexec python3 /usr/share/facetpp/setup.py --skip-build "\$@"\n' > %{buildroot}/usr/bin/facetpp-setup
+          printf '#!/bin/sh\nif command -v python3 >/dev/null 2>&1; then exec python3 /usr/share/facetpp/setup.py --skip-build "\$@"; fi\nif command -v python >/dev/null 2>&1; then exec python /usr/share/facetpp/setup.py --skip-build "\$@"; fi\necho "Error: Python 3 is required to run facetpp-setup." >&2\nexit 1\n' > %{buildroot}/usr/bin/facetpp-setup
           chmod 755 %{buildroot}/usr/bin/facetpp-setup
 
           %files
@@ -213,7 +219,10 @@ jobs:
               ;;
             setup)
               shift
-              exec python3 "$HERE/usr/share/facetpp/setup.py" --skip-build "$@"
+              if command -v python3 >/dev/null 2>&1; then exec python3 "$HERE/usr/share/facetpp/setup.py" --skip-build "$@"; fi
+              if command -v python >/dev/null 2>&1; then exec python "$HERE/usr/share/facetpp/setup.py" --skip-build "$@"; fi
+              echo "Error: Python 3 is required to run setup." >&2
+              exit 1
               ;;
             "")
               echo "Facet++ AppImage — pass a tool name or run setup:"
@@ -283,7 +292,7 @@ jobs:
             for x in vision lift ipc mcp; do ln -sf "facet-$x" "$PKGROOT/usr/local/bin/gem-$x"; done
             cp -r dist/facetpp/{tools,skill,adapters,spec,examples,runtime,web} "$PKGROOT/usr/local/share/facetpp/"
             cp dist/facetpp/{setup.py,llms.txt,README.md,LICENSE} "$PKGROOT/usr/local/share/facetpp/"
-            printf '#!/bin/sh\nexec python3 /usr/local/share/facetpp/setup.py --skip-build "$@"\n' > "$PKGROOT/usr/local/bin/facetpp-setup"
+            printf '#!/bin/sh\nif command -v python3 >/dev/null 2>&1; then exec python3 /usr/local/share/facetpp/setup.py --skip-build "$@"; fi\nif command -v python >/dev/null 2>&1; then exec python /usr/local/share/facetpp/setup.py --skip-build "$@"; fi\necho "Error: Python 3 is required to run facetpp-setup." >&2\nexit 1\n' > "$PKGROOT/usr/local/bin/facetpp-setup"
             chmod 755 "$PKGROOT/usr/local/bin/facetpp-setup"
             pkgbuild --root "$PKGROOT" --identifier "com.mangowithyou.facetpp" --version "$VER" --install-location "/" "out/facetpp-${VER}-macos-${ARCH}.pkg"
           done
@@ -346,7 +355,20 @@ jobs:
           foreach ($f in @("setup.py", "install.sh", "install.ps1", "llms.txt", "README.md", "LICENSE", "SECURITY.md", "CHANGELOG.md")) {
             Copy-Item $f "$stage\$f"
           }
-          "@echo off`r`npython ""%~dp0..\setup.py"" --skip-build %*`r`n" | Set-Content -Encoding ASCII "$stage\bin\facetpp-setup.cmd"
+          $setupCmd = @(
+            '@echo off'
+            'where python >nul 2>nul && goto :run_python'
+            'where py >nul 2>nul && goto :run_py'
+            'echo Error: Python 3 is required to run facetpp-setup. 1>&2'
+            'exit /b 1'
+            ':run_python'
+            'python "%~dp0..\setup.py" --skip-build %*'
+            'exit /b %errorlevel%'
+            ':run_py'
+            'py -3 "%~dp0..\setup.py" --skip-build %*'
+            'exit /b %errorlevel%'
+          ) -join "`r`n"
+          Set-Content -Encoding ASCII "$stage\bin\facetpp-setup.cmd" -Value $setupCmd
           Compress-Archive -Path "$stage" -DestinationPath "out\facetpp-windows-${{ matrix.arch_label }}.zip" -Force
 
           $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
