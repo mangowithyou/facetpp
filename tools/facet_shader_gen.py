@@ -16,7 +16,7 @@ void fragment() {
     vec2 p = UV - 0.5;
     float d = length(p);
     float mask = smoothstep(thickness * 0.55, thickness * 0.35, abs(d - 0.42));
-    float ang = fract(atan(p.x, -p.y) / 6.2831853 + 1.0);
+    float ang = (d > 1e-4) ? fract(atan(p.x, -p.y) / 6.2831853 + 1.0) : 0.0;
     float filled = step(ang, progress);
     float pulse = 0.85 + 0.15 * sin(TIME * 3.0);
     vec4 col = mix(track_color, ring_color * pulse, filled);
@@ -48,7 +48,7 @@ void fragment() {
                 float2 p = i.uv - 0.5;
                 float d = length(p);
                 float mask = smoothstep(_Thickness*0.55, _Thickness*0.35, abs(d - 0.42));
-                float ang = frac(atan2(p.x, -p.y) / 6.2831853 + 1.0);
+                float ang = (d > 1e-4) ? frac(atan2(p.x, -p.y) / 6.2831853 + 1.0) : 0.0;
                 float filled = step(ang, _Progress);
                 float pulse = 0.85 + 0.15 * sin(_Time.y * 3.0);
                 fixed3 rgb = lerp(_TrackColor.rgb, _RingColor.rgb * pulse, filled);
@@ -66,7 +66,7 @@ void fragment() {
     let q = uv - vec2<f32>(0.5, 0.5);
     let d = length(q);
     let mask = smoothstep(p.thickness * 0.55, p.thickness * 0.35, abs(d - 0.42));
-    let ang = fract(atan2(q.x, -q.y) / 6.2831853 + 1.0);
+    let ang = select(0.0, fract(atan2(q.x, -q.y) / 6.2831853 + 1.0), d > 1e-4);
     let filled = select(0.0, 1.0, ang <= p.progress);
     let ring = vec3<f32>(0.18, 0.84, 0.45) * (0.85 + 0.15 * sin(p.time * 3.0));
     let rgb = mix(vec3<f32>(0.10, 0.14, 0.20), ring, filled);
@@ -309,7 +309,7 @@ def _unreal_hlsl(preset: str) -> str:
 float2 p = UV - 0.5;
 float d = length(p);
 float mask = smoothstep(Thickness * 0.55, Thickness * 0.35, abs(d - 0.42));
-float ang = frac(atan2(p.x, -p.y) / 6.2831853 + 1.0);
+float ang = (d > 1e-4) ? frac(atan2(p.x, -p.y) / 6.2831853 + 1.0) : 0.0;
 float filled = step(ang, Progress);
 float pulse = 0.85 + 0.15 * sin(Time * 3.0);
 float3 col = lerp(TrackColor, RingColor * pulse, filled);

@@ -1,6 +1,13 @@
 # Changelog
 
 ## Unreleased (main)
+- **Shader `atan2(0,0)` guard & cross-platform `facet-doctor --deep` checks (`facet_shader_gen.py`, `facet_doctor.py`):**
+  - `facet_shader_gen.py`: guarded `atan`/`atan2(p.x, -p.y)` in `charging_glow_ring` with `d > 1e-4` across Godot, Unity, WGSL, and Unreal backends to prevent undefined/NaN pixels at the ring center.
+  - `facet_doctor.py`: switched `facet_ipc_loopback` deep check to cross-platform `tcp-loopback` (Windows + POSIX) and added a `facet_mcp_tools` JSON-RPC `tools/list` probe.
+- **Runtime ray-AABB NaN fix, video sheet preservation & Windows installer Python probe (`runtime/gem_rt.h`, `facet_video_sheet.py`, `install.ps1`):**
+  - `runtime/gem_rt.h`: rejected non-finite (`NaN`/`Inf`) ray/AABB inputs in `gem_ray_aabb()` (previously returned a bogus `0.0` hit) and checked all 9 SoA pointers in `gem_ecs_alloc()`.
+  - `facet_video_sheet.py`: verified Pillow/ffmpeg availability before clearing old `sheet_*.png` files, and clamped `--cols`/`--rows` to `[1, 32]` and `--tile-w` to `[64, 2048]`.
+  - `install.ps1`: verified candidate `py`/`python3`/`python` actually runs Python 3+ so Windows Store alias stubs and Python 2 are skipped cleanly.
 - **CI `bodyLen` fixture fix, signed non-finite float literals, Unreal scaffold & ADB safety (`ci.yml`, `facet-core`, `facet_unreal.py`, `facet_android.py`):**
   - `ci.yml`: fixed `web/facet-load.js` `decodeGemb` fixture `bodyLen` to `3` and added `Bad GEMB bodyLen` assertion, plus checks for `facetc stats` (`est_vram_mb`, `has_stream`) and bare-Python CLI `--list`/`--help` (`facet_tex_gen.py`, `facet_3dfind_prep.py`, `facet_ref.py`).
   - `facet-core/src/lexer_parser.rs`: recognized `+inf`, `+infinity`, `-nan`, and `+nan` float literals alongside existing `-inf`/`nan`/`inf`.

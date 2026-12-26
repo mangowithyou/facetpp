@@ -93,7 +93,7 @@ def main() -> int:
         checks = {
             "facetc_doc": [str(facetc), "doc", "--json"],
             "facet_vision_selftest": [str(gvis), "selftest"],
-            "facet_ipc_loopback": [str(gipc), "loopback", "--frames", "2"],
+            "facet_ipc_loopback": [str(gipc), "tcp-loopback", "--frames", "2"],
             "facet_unreal_cvars": [str(_bin_path("facet-unreal", False)), "cvars", "--ue", "5"],
             "facet_shader_list": [str(_bin_path("facet-shader", False)), "list"],
             "facet_video_sheet_help": [str(_bin_path("facet-video-sheet", False)), "--help"],
@@ -106,6 +106,15 @@ def main() -> int:
                 deep_checks[name] = (p.returncode == 0)
             except Exception:
                 deep_checks[name] = False
+        try:
+            mp = subprocess.run(
+                [str(_bin_path("facet-mcp", True))],
+                input='{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}\n',
+                stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=8,
+            )
+            deep_checks["facet_mcp_tools"] = (mp.returncode == 0 and '"facet_compile"' in mp.stdout)
+        except Exception:
+            deep_checks["facet_mcp_tools"] = False
 
     tips = []
     if not in_path:

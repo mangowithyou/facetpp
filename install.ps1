@@ -26,8 +26,17 @@ if ($PSScriptRoot -and (Test-Path (Join-Path $PSScriptRoot "setup.py")) -and (Te
 $Py = $null
 foreach ($cand in @("py", "python3", "python")) {
   if (Get-Command $cand -ErrorAction SilentlyContinue) {
-    $Py = $cand
-    break
+    try {
+      if ($cand -eq "py") {
+        & py -3 -c "import sys; raise SystemExit(0 if sys.version_info[0]>=3 else 1)" 2>$null
+      } else {
+        & $cand -c "import sys; raise SystemExit(0 if sys.version_info[0]>=3 else 1)" 2>$null
+      }
+      if ($LASTEXITCODE -eq 0) {
+        $Py = $cand
+        break
+      }
+    } catch {}
   }
 }
 if (-not $Py) {

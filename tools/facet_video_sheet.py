@@ -264,6 +264,9 @@ def main() -> int:
         print(json.dumps({"ok": False, "err": f"input not found: {args.input}"}, indent=2))
         return 1
 
+    cols = max(1, min(32, args.cols))
+    rows = max(1, min(32, args.rows))
+    tile_w = max(64, min(2048, args.tile_w))
     out_dir = Path(args.out_dir)
     try:
         out_dir.mkdir(parents=True, exist_ok=True)
@@ -272,23 +275,28 @@ def main() -> int:
                 frames = _collect_dir_frames(src_p, fps, args.src_fps)
                 dur = len(list(p for p in src_p.iterdir() if p.is_file() and p.suffix.lower() in IMG_EXTS)) / max(1e-6, args.src_fps)
             else:
-                frames = _extract_video_frames(str(src_p), Path(td), fps, args.start, args.duration, max(64, args.tile_w))
+                frames = _extract_video_frames(str(src_p), Path(td), fps, args.start, args.duration, tile_w)
                 dur = args.duration if args.duration is not None else _probe_duration(str(src_p))
             if not frames:
                 raise RuntimeError("No frames extracted.")
-            for old in out_dir.glob("sheet_*.png"):
-                old.unlink()
+            has_pil = False
             try:
                 import PIL  # noqa: F401
-                sheets = _build_sheets_pil(frames, out_dir, max(1, args.cols), max(1, args.rows), max(64, args.tile_w))
+                has_pil = True
+            except ImportError:
+                pass
+            if not has_pil and not shutil.which("ffmpeg"):
+                raise RuntimeError("Install Pillow (pip install pillow) or ffmpeg to compose contact sheets.")
+            for old in out_dir.glob("sheet_*.png"):
+                old.unlink()
+            if has_pil:
+                sheets = _build_sheets_pil(frames, out_dir, cols, rows, tile_w)
                 mode = "pillow_labeled"
-            except Exception:
-                if not shutil.which("ffmpeg"):
-                    raise RuntimeError("Install Pillow (pip install pillow) or ffmpeg to compose contact sheets.")
-                sheets = _build_sheets_ffmpeg(frames, out_dir, max(1, args.cols), max(1, args.rows), max(64, args.tile_w))
+            else:
+                sheets = _build_sheets_ffmpeg(frames, out_dir, cols, rows, tile_w)
                 mode = "ffmpeg_tile"
         vision = _run_vision_on_sheets(sheets) if args.vision else None
-        man = _build_manifest(str(src_p), fps, dur, len(frames), sheets, max(1, args.cols), max(1, args.rows), mode, vision=vision)
+        man = _build_manifest(str(src_p), fps, dur, len(frames), sheets, cols, rows, mode, vision=vision)
         (out_dir / "manifest.json").write_text(json.dumps(man, indent=2) + "\n", encoding="utf-8")
         print(json.dumps(man, indent=2))
         return 0

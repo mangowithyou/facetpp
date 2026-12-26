@@ -78,7 +78,7 @@ static inline GemEcsSoA gem_ecs_alloc(GemArena* a, uint32_t cap) {
     e.hx = (float*)gem_arena_alloc(a, fbytes);
     e.hy = (float*)gem_arena_alloc(a, fbytes);
     e.hz = (float*)gem_arena_alloc(a, fbytes);
-    e.cap = (e.px && e.hz) ? cap : 0u;
+    e.cap = (e.px && e.py && e.pz && e.vx && e.vy && e.vz && e.hx && e.hy && e.hz) ? cap : 0u;
     e.count = 0u;
     return e;
 }
@@ -126,6 +126,7 @@ static inline float gem_ray_aabb(
     float mn[3] = { minx, miny, minz }, mx[3] = { maxx, maxy, maxz };
     float tmin = 0.0f, tmax = 1e30f;
     for (int k = 0; k < 3; ++k) {
+        if (!isfinite(o[k]) || !isfinite(d[k]) || !isfinite(mn[k]) || !isfinite(mx[k])) return -1.0f;
         if (fabsf(d[k]) < 1e-6f) {
             if (o[k] < mn[k] || o[k] > mx[k]) return -1.0f;
         } else {
