@@ -37,9 +37,13 @@ jobs:
           BIN="./target/release"
           "$BIN/facetc" doc --json > /dev/null
           "$BIN/facetc" test examples
-          "$BIN/facetc" outline examples/openworld_slice.gpp | grep -q '"unused_shaders"'
+          "$BIN/facetc" outline examples/openworld_slice.gpp | grep -q '"unused_shaders":\[1,2\]'
           "$BIN/facetc" fmt examples/charging_clock.gpp --check
           "$BIN/facet-vision" selftest
+          TMP_P16=$(mktemp -d)
+          python -c "import sys; open(sys.argv[1],'wb').write(b'P6\n1 1\n65535\n\xff\xff\x80\x00\x00\x00')" "$TMP_P16/t16.ppm"
+          "$BIN/facet-vision" image "$TMP_P16/t16.ppm" | grep -q '"nan_pixels":0'
+          rm -rf "$TMP_P16"
           "$BIN/facet-ipc" tcp-loopback --frames 16
           printf '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}\n' | "$BIN/facet-mcp" | grep -q '"vision"'
           printf '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}\n' | "$BIN/facet-mcp" | grep -q '"engine_ver"'
@@ -53,7 +57,7 @@ jobs:
             *)
               if command -v cc >/dev/null 2>&1; then
                 TMP_C=$(mktemp -d)
-                printf '#include <assert.h>\n#include <stdint.h>\n#include "facet_rt.h"\n#include "gem_os_overlay.h"\nint main(void){GemArena a=gem_arena_create(256);assert(a.base&&gem_arena_alloc(&a,(size_t)1u<<32)==NULL&&gem_now_ms()>0.0);gem_arena_destroy(&a);return 0;}\n' > "$TMP_C/t.c"
+                printf '#include <assert.h>\n#include <stdint.h>\n#include "facet_rt.h"\n#include "gem_os_overlay.h"\nint main(void){GemArena a=gem_arena_create(256);assert(a.base&&gem_arena_alloc(&a,(size_t)1u<<32)==NULL&&gem_now_ms()>0.0);GemEcsSoA bad={0};bad.cap=2;bad.count=99;gem_ecs_integrate(&bad,0.1f);gem_ecs_wrap(&bad,10.0f);assert(gem_ecs_count_overlaps(&bad)==0);assert(gem_bvh_raycast(&bad,0,0,0,0,0,1,10)<0.0f);gem_arena_destroy(&a);return 0;}\n' > "$TMP_C/t.c"
                 cc -std=c11 -Wall -Wextra -Werror -Iruntime "$TMP_C/t.c" -lm -o "$TMP_C/t" && "$TMP_C/t"
                 rm -rf "$TMP_C"
               fi
@@ -86,6 +90,10 @@ jobs:
               open(gx, "w").write('<s><storage value="1"/></s>')
               gp = subprocess.run([sys.executable, "tools/facet_game_opt.py", "config", gx], text=True, capture_output=True)
               assert json.loads(gp.stdout)["game"] == "xml_generic"
+              op1 = subprocess.run([sys.executable, "tools/facet_orm_pack.py", "-o", d], text=True, capture_output=True)
+              assert op1.returncode != 0 and json.loads(op1.stdout)["ok"] is False
+              op2 = subprocess.run([sys.executable, "tools/facet_orm_pack.py", "--size", "-4", "-o", os.path.join(d, "o.png")], text=True, capture_output=True)
+              assert op2.returncode != 0 and json.loads(op2.stdout)["ok"] is False
           finally:
               shutil.rmtree(d)
           PY

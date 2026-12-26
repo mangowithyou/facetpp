@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased (main)
+- **CI regression gates (`.github/workflows/ci.yml`):**
+  - Tightened `facetc outline` assertion to `"unused_shaders":[1,2]`, added 16-bit P6 PPM `facet-vision` smoke check, added `gem_ecs_*`/`gem_bvh_raycast` `count > cap` & `NULL` checks to the strict C11 runtime gate, and added `facet_orm_pack.py` directory/negative-`--size` rejection checks.
 - **Emitter UB/NaN hardening & doctor IPC smoke check (`emit.rs`, `facet_doctor.py`, `CONTRIBUTING.md`):**
   - `emit.rs`: replaced `pow(max(dot(n, h), 0.0), ...)` with `max(..., 1e-4)` in emitted WGSL and GLSL ES 3.00 shaders; made `ic`/`dc` wrap via `uint64_t` matching `add`/`sub`/`mul`; handled `i64::MIN` safely in C11 literal emission (`-9223372036854775807LL - 1`); guarded non-finite float literals in `emit_c11_compute()`.
   - `facet_doctor.py`: checked POSIX executable bits on CLI shims and added a 2-frame `facet-ipc loopback` smoke check under `--deep`.
