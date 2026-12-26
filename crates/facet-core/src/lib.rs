@@ -207,4 +207,14 @@ mod tests {
         let errs = compile_source("ovf_ecs", ovf_ecs).unwrap_err();
         assert!(errs.iter().any(|d| d.err == "E_ARENA_OOB" && d.got.contains("overflow")));
     }
+
+    #[test]
+    fn test_emit_c11_compute_masks_shifts_and_sizes_arenas() {
+        let src = "m sh 1 1\nA 18 4096 1\nS 0 \"ok\"\nD 0 l 1 l\nk 1 l 1\nk 2 l 70\nshl 3 1 2\nshr 4 3 2\nps 9\nR 4\nQ\n";
+        let prog = compile_source("sh", src).unwrap();
+        let c = emit_c11(&prog);
+        assert!(c.contains("g_arenas[19]"), "expected dynamic arena slot sizing");
+        assert!(c.contains("& 63u"), "expected masked shift count");
+        assert!(!c.contains("g_strs[9]"), "expected out-of-range string index omitted");
+    }
 }

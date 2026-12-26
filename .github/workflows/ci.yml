@@ -48,5 +48,16 @@ jobs:
           python setup.py --list-apps > /dev/null
           sh -n install.sh
           if command -v node >/dev/null 2>&1; then node --check web/facet-load.js; fi
+          case "$(uname -s)" in
+            MINGW*|MSYS*|CYGWIN*) ;;
+            *)
+              if command -v cc >/dev/null 2>&1; then
+                TMP_C=$(mktemp -d)
+                printf '#include <assert.h>\n#include <stdint.h>\n#include "facet_rt.h"\n#include "gem_os_overlay.h"\nint main(void){GemArena a=gem_arena_create(256);assert(a.base&&gem_arena_alloc(&a,(size_t)1u<<32)==NULL&&gem_now_ms()>0.0);gem_arena_destroy(&a);return 0;}\n' > "$TMP_C/t.c"
+                cc -std=c11 -Wall -Wextra -Werror -Iruntime "$TMP_C/t.c" -lm -o "$TMP_C/t" && "$TMP_C/t"
+                rm -rf "$TMP_C"
+              fi
+              ;;
+          esac
       - name: Validate JSON adapters & CLI error handling
         run: python -c "import json,subprocess,sys,tempfile,os; oa=json.load(open('adapters/openai_tools.json')); aa=json.load(open('adapters/anthropic_tools.json')); assert len(oa)==17 and len(aa)==17; subprocess.check_call([sys.executable,'tools/facet_game_opt.py','sysinfo'],stdout=subprocess.DEVNULL); subprocess.check_call([sys.executable,'tools/facet_clock_tune.py','profiles'],stdout=subprocess.DEVNULL); d=tempfile.mkdtemp(); bp=os.path.join(d,'bad.apk'); open(bp,'wb').write(b'bad'); assert subprocess.call([sys.executable,'tools/facet_android.py','apk',bp],stdout=subprocess.DEVNULL)!=0; assert subprocess.call([sys.executable,'tools/facet_perf_audit.py',os.path.join(d,'missing')],stdout=subprocess.DEVNULL)!=0"

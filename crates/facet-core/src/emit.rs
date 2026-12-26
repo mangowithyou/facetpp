@@ -57,7 +57,14 @@ fn emit_c11_compute(prog: &Program) -> String {
     let _ = writeln!(s, "#else");
     let _ = writeln!(s, "#define FACET_UNUSED");
     let _ = writeln!(s, "#endif");
-    let _ = writeln!(s, "static GemArena g_arenas[16] FACET_UNUSED;");
+    let arena_slots = prog
+        .arenas
+        .iter()
+        .map(|a| (a.id as usize).saturating_add(1))
+        .max()
+        .unwrap_or(1)
+        .clamp(16, 256);
+    let _ = writeln!(s, "static GemArena g_arenas[{}] FACET_UNUSED;", arena_slots);
     let _ = writeln!(s, "static int64_t g_last_out FACET_UNUSED = 0;");
     let _ = writeln!(s, "static const char* g_strs[] FACET_UNUSED = {{");
     let max_sid = prog.strings.iter().map(|(id, _)| *id).max().unwrap_or(0) as usize;
@@ -187,13 +194,19 @@ fn emit_c11_compute(prog: &Program) -> String {
             match st.op.as_str() {
                 "a" => {
                     let dst = ri(0);
+                    let aid = ri(1);
+                    let cnt = ri(3).max(0);
                     let ety = ptr_elem_types.get(&(dst as u32)).copied().unwrap_or(Ty::I64);
                     let ct = c_elem_ty(ety);
-                    let _ = writeln!(
-                        s,
-                        "{}r{} = ({}*)gem_arena_alloc(&g_arenas[{}], (size_t){} * sizeof({}));",
-                        pad(indent), dst, ct, ri(1), ri(3), ct
-                    );
+                    if aid >= 0 && (aid as usize) < arena_slots {
+                        let _ = writeln!(
+                            s,
+                            "{}r{} = ({}*)gem_arena_alloc(&g_arenas[{}], (size_t){}ULL * sizeof({}));",
+                            pad(indent), dst, ct, aid, cnt, ct
+                        );
+                    } else {
+                        let _ = writeln!(s, "{}r{} = NULL;", pad(indent), dst);
+                    }
                 }
                 "k" => {
                     let dst = ri(0);
@@ -248,8 +261,8 @@ fn emit_c11_compute(prog: &Program) -> String {
                 "fl" => { let _ = writeln!(s, "{}r{} = floor((double)r{});", pad(indent), ri(0), ri(1)); }
                 "ic" => { let _ = writeln!(s, "{}r{} = r{} + ({}LL);", pad(indent), ri(0), ri(1), ri(2)); }
                 "dc" => { let _ = writeln!(s, "{}r{} = r{} - ({}LL);", pad(indent), ri(0), ri(1), ri(2)); }
-                "shl" => { let _ = writeln!(s, "{}r{} = (int64_t)((uint64_t)r{} << (uint64_t)r{});", pad(indent), ri(0), ri(1), ri(2)); }
-                "shr" => { let _ = writeln!(s, "{}r{} = (int64_t)((uint64_t)r{} >> (uint64_t)r{});", pad(indent), ri(0), ri(1), ri(2)); }
+                "shl" => { let _ = writeln!(s, "{}r{} = (int64_t)((uint64_t)r{} << ((uint64_t)r{} & 63u));", pad(indent), ri(0), ri(1), ri(2)); }
+                "shr" => { let _ = writeln!(s, "{}r{} = (int64_t)((uint64_t)r{} >> ((uint64_t)r{} & 63u));", pad(indent), ri(0), ri(1), ri(2)); }
                 "xor" => { let _ = writeln!(s, "{}r{} = r{} ^ r{};", pad(indent), ri(0), ri(1), ri(2)); }
                 "ban" => { let _ = writeln!(s, "{}r{} = r{} & r{};", pad(indent), ri(0), ri(1), ri(2)); }
                 "bor" => { let _ = writeln!(s, "{}r{} = r{} | r{};", pad(indent), ri(0), ri(1), ri(2)); }
@@ -295,22 +308,35 @@ fn emit_c11_compute(prog: &Program) -> String {
                         let _ = writeln!(s, "{}r{} = gem_fn_{}({});", pad(indent), dst, fid, argv.join(", "));
                     }
                 }
-                "ps" => { let _ = writeln!(s, "{}puts(g_strs[{}]);", pad(indent), ri(0)); }
+                "ps" => {
+                    let sid = ri(0);
+                    if sid >= 0 && (sid as usize) <= max_sid {
+                        let _ = writeln!(s, "{}puts(g_strs[{}]);", pad(indent), sid);
+                    }
+                }
                 "pi" => { let _ = writeln!(s, "{}printf(\"%\" PRId64 \"\\n\", (int64_t)r{});", pad(indent), ri(0)); }
                 "pf" => { let _ = writeln!(s, "{}printf(\"%.6f\\n\", (double)r{});", pad(indent), ri(0)); }
                 "io" => {
-                    let _ = writeln!(
-                        s,
-                        "{}{{ FILE* _fp = fopen(g_strs[{}], \"rb\"); if (_fp) {{ fseek(_fp, 0, SEEK_END); r{} = (int64_t)ftell(_fp); fclose(_fp); }} else r{} = -1; }}",
-                        pad(indent), ri(1), ri(0), ri(0)
-                    );
+                    let sid = ri(1);
+                    if sid >= 0 && (sid as usize) <= max_sid {
+                        let _ = writeln!(
+                            s,
+                            "{}{{ FILE* _fp = fopen(g_strs[{}], \"rb\"); if (_fp) {{ fseek(_fp, 0, SEEK_END); r{} = (int64_t)ftell(_fp); fclose(_fp); }} else r{} = -1; }}",
+                            pad(indent), sid, ri(0), ri(0)
+                        );
+                    } else {
+                        let _ = writeln!(s, "{}r{} = -1;", pad(indent), ri(0));
+                    }
                 }
                 "iw" => {
-                    let _ = writeln!(
-                        s,
-                        "{}{{ FILE* _fp = fopen(g_strs[{}], \"wb\"); if (_fp) {{ fprintf(_fp, \"%\" PRId64 \"\\n\", (int64_t)r{}); fclose(_fp); }} }}",
-                        pad(indent), ri(0), ri(1)
-                    );
+                    let sid = ri(0);
+                    if sid >= 0 && (sid as usize) <= max_sid {
+                        let _ = writeln!(
+                            s,
+                            "{}{{ FILE* _fp = fopen(g_strs[{}], \"wb\"); if (_fp) {{ fprintf(_fp, \"%\" PRId64 \"\\n\", (int64_t)r{}); fclose(_fp); }} }}",
+                            pad(indent), sid, ri(1)
+                        );
+                    }
                 }
                 "R" => { let _ = writeln!(s, "{}return r{};", pad(indent), ri(0)); }
                 "rv" => { let _ = writeln!(s, "{}return;", pad(indent)); }
@@ -325,28 +351,32 @@ fn emit_c11_compute(prog: &Program) -> String {
         let _ = writeln!(s);
     }
 
-    let entry = prog.fns.iter().find(|f| f.id == 0).unwrap_or(&prog.fns[0]);
     let _ = writeln!(s, "int main(int argc, char** argv) {{");
     for a in &prog.arenas {
-        let _ = writeln!(s, "    g_arenas[{}] = gem_arena_create({}u);", a.id, a.bytes);
+        if (a.id as usize) < arena_slots {
+            let _ = writeln!(s, "    g_arenas[{}] = gem_arena_create((size_t){}ULL);", a.id, a.bytes);
+        }
     }
     let _ = writeln!(s, "    int64_t n = (argc > 1) ? strtoll(argv[1], NULL, 10) : 1000LL;");
     let _ = writeln!(s, "    double t0 = gem_now_ms();");
-    if entry.params.is_empty() {
-        if entry.ret == Ty::Void {
-            let _ = writeln!(s, "    gem_fn_{}(); int64_t res = g_last_out;", entry.id);
+    let _ = writeln!(s, "    int64_t res = 0;");
+    if let Some(entry) = prog.fns.iter().find(|f| f.id == 0).or_else(|| prog.fns.first()) {
+        if entry.params.is_empty() {
+            if entry.ret == Ty::Void {
+                let _ = writeln!(s, "    gem_fn_{}(); res = g_last_out;", entry.id);
+            } else {
+                let _ = writeln!(s, "    res = (int64_t)gem_fn_{}();", entry.id);
+            }
+        } else if entry.params.len() == 1 {
+            if entry.ret == Ty::Void {
+                let _ = writeln!(s, "    gem_fn_{}(({})n); res = g_last_out;", entry.id, c_ty(entry.params[0]));
+            } else {
+                let _ = writeln!(s, "    res = (int64_t)gem_fn_{}(({})n);", entry.id, c_ty(entry.params[0]));
+            }
         } else {
-            let _ = writeln!(s, "    int64_t res = (int64_t)gem_fn_{}();", entry.id);
+            let _ = writeln!(s, "    int64_t p1 = (argc > 2) ? strtoll(argv[2], NULL, 10) : 42LL;");
+            let _ = writeln!(s, "    res = (int64_t)gem_fn_{}(({})n, ({})p1);", entry.id, c_ty(entry.params[0]), c_ty(entry.params[1]));
         }
-    } else if entry.params.len() == 1 {
-        if entry.ret == Ty::Void {
-            let _ = writeln!(s, "    gem_fn_{}(({})n); int64_t res = g_last_out;", entry.id, c_ty(entry.params[0]));
-        } else {
-            let _ = writeln!(s, "    int64_t res = (int64_t)gem_fn_{}(({})n);", entry.id, c_ty(entry.params[0]));
-        }
-    } else {
-        let _ = writeln!(s, "    int64_t p1 = (argc > 2) ? strtoll(argv[2], NULL, 10) : 42LL;");
-        let _ = writeln!(s, "    int64_t res = (int64_t)gem_fn_{}(({})n, ({})p1);", entry.id, c_ty(entry.params[0]), c_ty(entry.params[1]));
     }
     let _ = writeln!(s, "    double ms = gem_now_ms() - t0;");
     let _ = writeln!(s, "    long rss_kb = gem_rss_kb();");
@@ -356,7 +386,9 @@ fn emit_c11_compute(prog: &Program) -> String {
         prog.header.id
     );
     for a in &prog.arenas {
-        let _ = writeln!(s, "    gem_arena_destroy(&g_arenas[{}]);", a.id);
+        if (a.id as usize) < arena_slots {
+            let _ = writeln!(s, "    gem_arena_destroy(&g_arenas[{}]);", a.id);
+        }
     }
     let _ = writeln!(s, "    return 0;");
     let _ = writeln!(s, "}}");
