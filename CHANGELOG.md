@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased (main)
+- **Bare-Python JSON errors across remaining imaging tools (`facet_tex_gen.py`, `facet_3dfind_prep.py`, `facet_ref.py`):**
+  - Lazily imported/guarded optional `numpy`/`PIL` so `--help`, `--list`, `clean`, and missing-dependency errors emit clean JSON instead of crashing with `ModuleNotFoundError` on stdlib-only Python installations.
 - **Bare-Python JSON errors, XML backup safety & MCP argument guards (`facet_xml.py`, `facet_atlas.py`, `facet_sfx_gen.py`, `facet-mcp`):**
   - `facet_xml.py`: preserved the original `.bak` file instead of overwriting it on repeated `set`/`format` runs, and added a `32 MiB` file-size cap before loading XML into memory.
   - `facet_atlas.py` & `facet_sfx_gen.py`: lazily imported/guarded optional `PIL`/`numpy` so `--help` and missing-dependency errors emit clean JSON with exit `1` on bare Python installations.

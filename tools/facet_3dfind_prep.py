@@ -15,8 +15,6 @@ import subprocess
 import sys
 import zipfile
 
-from PIL import Image, ImageDraw, ImageFont
-
 
 def find_3d_file(path: str, work_dir: str) -> str:
     if path.lower().endswith(".zip"):
@@ -53,6 +51,10 @@ def find_3d_file(path: str, work_dir: str) -> str:
 
 
 def make_2x2_sheet(views: list[str], out_path: str, title: str):
+    try:
+        from PIL import Image, ImageDraw, ImageFont
+    except ImportError as imp_err:
+        raise RuntimeError(f"optional dependency missing: {imp_err} (install pillow)") from imp_err
     labels = ["FRONT", "RIGHT", "BACK", "ISO (3/4)"]
     tile_w, tile_h = 384, 288
     sheet = Image.new("RGB", (tile_w * 2 + 24, tile_h * 2 + 80), (14, 18, 28))

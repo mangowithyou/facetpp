@@ -6,6 +6,8 @@ Combines PIL/NumPy quantitative analysis (palette hex, aspect, bbox, bilateral s
 edge density) with optional Facet++ `facet-vision` verification so AIs get crisp data + one
 single contact_sheet.png to inspect natively via read_file.
 """
+from __future__ import annotations
+
 import argparse
 import hashlib
 import io
@@ -19,8 +21,14 @@ import tempfile
 import urllib.parse
 import urllib.request
 
-import numpy as np
-from PIL import Image, ImageDraw, ImageFont
+try:
+    import numpy as np
+    from PIL import Image, ImageDraw, ImageFont
+except ImportError:
+    np = None  # type: ignore[assignment]
+    Image = None  # type: ignore[assignment]
+    ImageDraw = None  # type: ignore[assignment]
+    ImageFont = None  # type: ignore[assignment]
 
 REF_ROOT = os.path.join(tempfile.gettempdir(), "facetpp_refs")
 UA = "facetpp-RefTool/0.3 (educational 2D/3D reference helper)"
@@ -221,6 +229,9 @@ def build_contact_sheet(paths: list[str], out_path: str, cols: int = 3, tile: in
 
 
 def cmd_fetch(args):
+    if np is None or Image is None:
+        print(json.dumps({"ok": False, "err": "optional dependencies missing: numpy and pillow (install numpy pillow)"}))
+        sys.exit(1)
     slug = slugify(args.slug or args.query)
     out_dir = os.path.join(REF_ROOT, slug)
     try:
@@ -318,6 +329,9 @@ def cmd_analyze(args):
         print(json.dumps({"ok": False, "err": "no images found"}))
         sys.exit(1)
     out_dir = os.path.dirname(os.path.abspath(paths[0]))
+    if np is None or Image is None:
+        print(json.dumps({"ok": False, "err": "optional dependencies missing: numpy and pillow (install numpy pillow)"}))
+        sys.exit(1)
     sheet = os.path.join(out_dir, "contact_sheet.png") if len(paths) > 1 else ""
     try:
         if sheet:

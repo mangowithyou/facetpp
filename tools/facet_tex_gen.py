@@ -4,13 +4,19 @@ Eliminates flat solid-color plastic models! Creates real UV-ready PNG textures f
   skin | fabric | leather | wood | metal | concrete
 Outputs: <out_dir>/<name>_{albedo,rough,normal,orm}.png (pure numpy + PIL, zero extra deps).
 """
+from __future__ import annotations
+
 import argparse
 import json
 import math
 import os
 import re
-import numpy as np
-from PIL import Image
+try:
+    import numpy as np
+    from PIL import Image
+except ImportError:
+    np = None  # type: ignore[assignment]
+    Image = None  # type: ignore[assignment]
 
 
 def _hex_to_rgb01(hx: str) -> np.ndarray:
@@ -107,6 +113,8 @@ def generate_pbr_textures(
     metallic_override: float | None = None,
 ) -> dict:
     preset = preset.lower()
+    if np is None or Image is None:
+        raise RuntimeError("optional dependencies missing: numpy and pillow (install numpy pillow)")
     if preset not in PRESET_DEFAULTS:
         raise ValueError(f"unknown preset '{preset}', choose from {sorted(PRESET_DEFAULTS)}")
     def_hex, def_metal, norm_str = PRESET_DEFAULTS[preset]
@@ -380,6 +388,8 @@ def main():
     a = ap.parse_args()
     if a.batch_all:
         try:
+            if np is None or Image is None:
+                raise RuntimeError("optional dependencies missing: numpy and pillow (install numpy pillow)")
             names = sorted(PRESET_DEFAULTS)
             rows = {}
             tile = 256
@@ -394,7 +404,7 @@ def main():
             gal.save(gal_p)
             print(json.dumps({"ok": True, "count": len(names), "gallery": gal_p, "seamless_err": rows}, indent=2))
             return
-        except (OSError, ValueError) as e:
+        except (OSError, ValueError, RuntimeError) as e:
             print(json.dumps({"ok": False, "err": str(e)}, indent=2))
             raise SystemExit(1)
     if a.list or not a.preset:
@@ -402,7 +412,7 @@ def main():
         return
     try:
         print(json.dumps(generate_pbr_textures(a.out_dir, a.name, a.preset, a.color, a.size, a.seed, a.metallic), indent=2))
-    except (OSError, ValueError) as e:
+    except (OSError, ValueError, RuntimeError) as e:
         print(json.dumps({"ok": False, "err": str(e)}, indent=2))
         raise SystemExit(1)
 
