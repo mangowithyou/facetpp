@@ -84,7 +84,7 @@ static inline GemEcsSoA gem_ecs_alloc(GemArena* a, uint32_t cap) {
 }
 
 static inline void gem_ecs_integrate(GemEcsSoA* e, float dt) {
-    if (!e) return;
+    if (!e || !e->px || !e->py || !e->pz || !e->vx || !e->vy || !e->vz || e->count > e->cap) return;
     for (uint32_t i = 0; i < e->count; ++i) {
         e->px[i] += e->vx[i] * dt;
         e->py[i] += e->vy[i] * dt;
@@ -93,7 +93,7 @@ static inline void gem_ecs_integrate(GemEcsSoA* e, float dt) {
 }
 
 static inline void gem_ecs_wrap(GemEcsSoA* e, float bound) {
-    if (!e) return;
+    if (!e || !e->px || !e->pz || e->count > e->cap) return;
     for (uint32_t i = 0; i < e->count; ++i) {
         if (e->px[i] > bound) e->px[i] = -bound;
         else if (e->px[i] < -bound) e->px[i] = bound;
@@ -103,7 +103,7 @@ static inline void gem_ecs_wrap(GemEcsSoA* e, float bound) {
 }
 
 static inline uint32_t gem_ecs_count_overlaps(const GemEcsSoA* e) {
-    if (!e) return 0u;
+    if (!e || !e->px || !e->py || !e->pz || !e->hx || !e->hy || !e->hz || e->count > e->cap) return 0u;
     uint32_t hits = 0;
     for (uint32_t i = 0; i < e->count; ++i) {
         for (uint32_t j = i + 1; j < e->count; ++j) {
@@ -148,7 +148,7 @@ static inline float gem_bvh_raycast(
     float maxd
 ) {
     float best = -1.0f;
-    if (!e) return best;
+    if (!e || !e->px || !e->py || !e->pz || !e->hx || !e->hy || !e->hz || e->count > e->cap) return best;
     for (uint32_t i = 0; i < e->count; ++i) {
         float h = gem_ray_aabb(
             ox, oy, oz, dx, dy, dz,
@@ -161,7 +161,7 @@ static inline float gem_bvh_raycast(
 }
 
 static inline double gem_now_ms(void) {
-    struct timespec ts;
+    struct timespec ts = {0, 0};
 #if defined(CLOCK_MONOTONIC)
     clock_gettime(CLOCK_MONOTONIC, &ts);
 #else

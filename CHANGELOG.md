@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased (main)
+- **C11 ECS bounds guards & SVG finite-coordinate hardening (`runtime/gem_rt.h`, `export2d3d.rs`):**
+  - `runtime/gem_rt.h`: added `count > cap` and SoA component-pointer `NULL` checks to `gem_ecs_integrate`, `gem_ecs_wrap`, `gem_ecs_count_overlaps`, and `gem_bvh_raycast`; zero-initialized `struct timespec ts = {0, 0}` in `gem_now_ms()`.
+  - `export2d3d.rs`: added `f_ok()` finite-float sanitization across all SVG primitives (`el`, `rc`, `ln`, `bz`, `pg`, `lg`, `ar` incl. `start_deg`, `tx`) and clamped radii/sizes/stroke widths non-negative.
 - **Compiler `outline`/`patch`/`build`/`test` fixes & hero-kit/game-opt guards (`facetc`, `facet_blender_hero_kit.py`, `facet_game_opt.py`):**
   - `facetc`: fixed `outline` shader liveness analysis (now reads `prog.batches` & `eb` arg `2` instead of bogus `dr`/`rd_m`/`dm`, plus includes `prog.stream` arena in `used_arenas` and matches `.gemb`/`.gwasm` case-insensitively); fixed `patch` without `-o` to emit its JSON summary on `stderr` so redirected stdout stays valid `.fpp`/`.gpp` source, and checked `fs::write` on clean `-o`; added `FACETPP_HOME`/`GEMPP_HOME`/`<exe>/../runtime` fallback in `build` so native C11 compiles work outside the repo; reported `E_IO` explicitly in `test` for unreadable files.
   - `facet_blender_hero_kit.py`: handled `(OSError, ValueError)` and non-dict JSON in `load_ref_palette()`, and clamped `segs >= 3` in `make_lofted_tube()`.

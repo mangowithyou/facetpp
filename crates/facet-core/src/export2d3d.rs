@@ -34,6 +34,10 @@ fn py_quote(raw: &str) -> String {
     out
 }
 
+fn f_ok(v: f64, fallback: f64) -> f64 {
+    if v.is_finite() { v } else { fallback }
+}
+
 /// Compile Facet++ v0.2/v0.5 2D vector opcodes (`cv`, `el`, `rc`, `ln`, `bz`, `pg`, `ar`, `tx`, `lg`) into standalone SVG.
 pub fn emit_svg_from_program(prog: &Program) -> Option<String> {
     let mut has_cv = false;
@@ -53,13 +57,13 @@ pub fn emit_svg_from_program(prog: &Program) -> Option<String> {
                 bg = s.args[2].as_str_like().unwrap_or("ffffff").to_string();
             }
             "el" if s.args.len() == 7 => {
-                let cx = s.args[0].as_f64().unwrap_or(0.0);
-                let cy = s.args[1].as_f64().unwrap_or(0.0);
-                let rx = s.args[2].as_f64().unwrap_or(10.0);
-                let ry = s.args[3].as_f64().unwrap_or(10.0);
+                let cx = f_ok(s.args[0].as_f64().unwrap_or(0.0), 0.0);
+                let cy = f_ok(s.args[1].as_f64().unwrap_or(0.0), 0.0);
+                let rx = f_ok(s.args[2].as_f64().unwrap_or(10.0), 10.0).max(0.0);
+                let ry = f_ok(s.args[3].as_f64().unwrap_or(10.0), 10.0).max(0.0);
                 let fill = fmt_color(s.args[4].as_str_like().unwrap_or("none"));
                 let stroke = fmt_color(s.args[5].as_str_like().unwrap_or("none"));
-                let sw = s.args[6].as_f64().unwrap_or(0.0);
+                let sw = f_ok(s.args[6].as_f64().unwrap_or(0.0), 0.0).max(0.0);
                 let _ = writeln!(
                     body,
                     "  <ellipse cx=\"{:.2}\" cy=\"{:.2}\" rx=\"{:.2}\" ry=\"{:.2}\" fill=\"{}\" stroke=\"{}\" stroke-width=\"{:.2}\"/>",
@@ -67,14 +71,14 @@ pub fn emit_svg_from_program(prog: &Program) -> Option<String> {
                 );
             }
             "rc" if s.args.len() == 8 => {
-                let x = s.args[0].as_f64().unwrap_or(0.0);
-                let y = s.args[1].as_f64().unwrap_or(0.0);
-                let rw = s.args[2].as_f64().unwrap_or(10.0);
-                let rh = s.args[3].as_f64().unwrap_or(10.0);
-                let r = s.args[4].as_f64().unwrap_or(0.0);
+                let x = f_ok(s.args[0].as_f64().unwrap_or(0.0), 0.0);
+                let y = f_ok(s.args[1].as_f64().unwrap_or(0.0), 0.0);
+                let rw = f_ok(s.args[2].as_f64().unwrap_or(10.0), 10.0).max(0.0);
+                let rh = f_ok(s.args[3].as_f64().unwrap_or(10.0), 10.0).max(0.0);
+                let r = f_ok(s.args[4].as_f64().unwrap_or(0.0), 0.0).max(0.0);
                 let fill = fmt_color(s.args[5].as_str_like().unwrap_or("none"));
                 let stroke = fmt_color(s.args[6].as_str_like().unwrap_or("none"));
-                let sw = s.args[7].as_f64().unwrap_or(0.0);
+                let sw = f_ok(s.args[7].as_f64().unwrap_or(0.0), 0.0).max(0.0);
                 let _ = writeln!(
                     body,
                     "  <rect x=\"{:.2}\" y=\"{:.2}\" width=\"{:.2}\" height=\"{:.2}\" rx=\"{:.2}\" ry=\"{:.2}\" fill=\"{}\" stroke=\"{}\" stroke-width=\"{:.2}\"/>",
@@ -82,12 +86,12 @@ pub fn emit_svg_from_program(prog: &Program) -> Option<String> {
                 );
             }
             "ln" if s.args.len() == 6 => {
-                let x0 = s.args[0].as_f64().unwrap_or(0.0);
-                let y0 = s.args[1].as_f64().unwrap_or(0.0);
-                let x1 = s.args[2].as_f64().unwrap_or(0.0);
-                let y1 = s.args[3].as_f64().unwrap_or(0.0);
+                let x0 = f_ok(s.args[0].as_f64().unwrap_or(0.0), 0.0);
+                let y0 = f_ok(s.args[1].as_f64().unwrap_or(0.0), 0.0);
+                let x1 = f_ok(s.args[2].as_f64().unwrap_or(0.0), 0.0);
+                let y1 = f_ok(s.args[3].as_f64().unwrap_or(0.0), 0.0);
                 let stroke = fmt_color(s.args[4].as_str_like().unwrap_or("000000"));
-                let sw = s.args[5].as_f64().unwrap_or(1.0);
+                let sw = f_ok(s.args[5].as_f64().unwrap_or(1.0), 1.0).max(0.0);
                 let _ = writeln!(
                     body,
                     "  <line x1=\"{:.2}\" y1=\"{:.2}\" x2=\"{:.2}\" y2=\"{:.2}\" stroke=\"{}\" stroke-width=\"{:.2}\" stroke-linecap=\"round\"/>",
@@ -95,15 +99,15 @@ pub fn emit_svg_from_program(prog: &Program) -> Option<String> {
                 );
             }
             "bz" if s.args.len() == 9 => {
-                let x0 = s.args[0].as_f64().unwrap_or(0.0);
-                let y0 = s.args[1].as_f64().unwrap_or(0.0);
-                let cx = s.args[2].as_f64().unwrap_or(0.0);
-                let cy = s.args[3].as_f64().unwrap_or(0.0);
-                let x1 = s.args[4].as_f64().unwrap_or(0.0);
-                let y1 = s.args[5].as_f64().unwrap_or(0.0);
+                let x0 = f_ok(s.args[0].as_f64().unwrap_or(0.0), 0.0);
+                let y0 = f_ok(s.args[1].as_f64().unwrap_or(0.0), 0.0);
+                let cx = f_ok(s.args[2].as_f64().unwrap_or(0.0), 0.0);
+                let cy = f_ok(s.args[3].as_f64().unwrap_or(0.0), 0.0);
+                let x1 = f_ok(s.args[4].as_f64().unwrap_or(0.0), 0.0);
+                let y1 = f_ok(s.args[5].as_f64().unwrap_or(0.0), 0.0);
                 let fill = fmt_color(s.args[6].as_str_like().unwrap_or("none"));
                 let stroke = fmt_color(s.args[7].as_str_like().unwrap_or("none"));
-                let sw = s.args[8].as_f64().unwrap_or(2.0);
+                let sw = f_ok(s.args[8].as_f64().unwrap_or(2.0), 2.0).max(0.0);
                 let _ = writeln!(
                     body,
                     "  <path d=\"M {:.2} {:.2} Q {:.2} {:.2} {:.2} {:.2}\" fill=\"{}\" stroke=\"{}\" stroke-width=\"{:.2}\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>",
@@ -113,7 +117,7 @@ pub fn emit_svg_from_program(prog: &Program) -> Option<String> {
             "pg" if s.args.len() >= 6 => {
                 let fill = fmt_color(s.args[0].as_str_like().unwrap_or("none"));
                 let stroke = fmt_color(s.args[1].as_str_like().unwrap_or("none"));
-                let sw = s.args[2].as_f64().unwrap_or(1.0);
+                let sw = f_ok(s.args[2].as_f64().unwrap_or(1.0), 1.0).max(0.0);
                 let max_pairs = (s.args.len() - 4) / 2;
                 let n = (s.args[3].as_i64().unwrap_or(0).max(0) as usize).min(max_pairs);
                 let mut pts = Vec::new();
@@ -122,8 +126,8 @@ pub fn emit_svg_from_program(prog: &Program) -> Option<String> {
                     if xi + 1 < s.args.len() {
                         pts.push(format!(
                             "{:.2},{:.2}",
-                            s.args[xi].as_f64().unwrap_or(0.0),
-                            s.args[xi + 1].as_f64().unwrap_or(0.0)
+                            f_ok(s.args[xi].as_f64().unwrap_or(0.0), 0.0),
+                            f_ok(s.args[xi + 1].as_f64().unwrap_or(0.0), 0.0)
                         ));
                     }
                 }
@@ -139,10 +143,10 @@ pub fn emit_svg_from_program(prog: &Program) -> Option<String> {
                 );
             }
             "lg" if s.args.len() == 6 => {
-                let x0 = s.args[0].as_f64().unwrap_or(0.0);
-                let y0 = s.args[1].as_f64().unwrap_or(0.0);
-                let x1 = s.args[2].as_f64().unwrap_or(100.0);
-                let y1 = s.args[3].as_f64().unwrap_or(100.0);
+                let x0 = f_ok(s.args[0].as_f64().unwrap_or(0.0), 0.0);
+                let y0 = f_ok(s.args[1].as_f64().unwrap_or(0.0), 0.0);
+                let x1 = f_ok(s.args[2].as_f64().unwrap_or(100.0), 100.0);
+                let y1 = f_ok(s.args[3].as_f64().unwrap_or(100.0), 100.0);
                 let c0 = fmt_color(s.args[4].as_str_like().unwrap_or("000000"));
                 let c1 = fmt_color(s.args[5].as_str_like().unwrap_or("111827"));
                 let gid = format!("gemg{}", grad_idx);
@@ -155,11 +159,11 @@ pub fn emit_svg_from_program(prog: &Program) -> Option<String> {
                 let _ = writeln!(body, "  <rect width=\"100%\" height=\"100%\" fill=\"url(#{})\"/>", gid);
             }
             "ar" if s.args.len() == 7 => {
-                let cx = s.args[0].as_f64().unwrap_or(0.0);
-                let cy = s.args[1].as_f64().unwrap_or(0.0);
+                let cx = f_ok(s.args[0].as_f64().unwrap_or(0.0), 0.0);
+                let cy = f_ok(s.args[1].as_f64().unwrap_or(0.0), 0.0);
                 let r_raw = s.args[2].as_f64().unwrap_or(50.0);
                 let r = if r_raw.is_finite() { r_raw.max(0.5) } else { 50.0 };
-                let start_deg = s.args[3].as_f64().unwrap_or(-90.0);
+                let start_deg = f_ok(s.args[3].as_f64().unwrap_or(-90.0), -90.0);
                 let sweep_raw = s.args[4].as_f64().unwrap_or(180.0);
                 let sweep_deg = if sweep_raw.is_finite() {
                     sweep_raw.clamp(-359.9, 359.9)
@@ -167,7 +171,7 @@ pub fn emit_svg_from_program(prog: &Program) -> Option<String> {
                     180.0
                 };
                 let stroke = fmt_color(s.args[5].as_str_like().unwrap_or("2ed573"));
-                let sw = s.args[6].as_f64().unwrap_or(4.0);
+                let sw = f_ok(s.args[6].as_f64().unwrap_or(4.0), 4.0).max(0.0);
                 let a0 = start_deg.to_radians();
                 let a1 = (start_deg + sweep_deg).to_radians();
                 let x0 = cx + r * a0.cos();
@@ -183,9 +187,9 @@ pub fn emit_svg_from_program(prog: &Program) -> Option<String> {
                 );
             }
             "tx" if s.args.len() == 6 => {
-                let x = s.args[0].as_f64().unwrap_or(0.0);
-                let y = s.args[1].as_f64().unwrap_or(0.0);
-                let sz = s.args[2].as_f64().unwrap_or(18.0);
+                let x = f_ok(s.args[0].as_f64().unwrap_or(0.0), 0.0);
+                let y = f_ok(s.args[1].as_f64().unwrap_or(0.0), 0.0);
+                let sz = f_ok(s.args[2].as_f64().unwrap_or(18.0), 18.0).max(1.0);
                 let fill = fmt_color(s.args[3].as_str_like().unwrap_or("f5f6fa"));
                 let anchor_tok = s.args[4].as_str_like().unwrap_or("middle");
                 let anchor = match anchor_tok {
@@ -519,11 +523,12 @@ mod tests {
 
     #[test]
     fn test_svg_pg_negative_count_and_tx_negative_sid_and_gltf_nan() {
-        let src = "m s 1 16\nS 0 \"secret\"\ncv 64 64 000000\npg ff0000 00ff00 1 -5 0 0 10 10\ntx 10 10 12 ffffff middle -1\n";
+        let src = "m s 1 16\nS 0 \"secret\"\ncv 64 64 000000\npg ff0000 00ff00 1 -5 0 0 10 10\nar 32 32 20 nan 180 2ed573 4\ntx 10 10 12 ffffff middle -1\n";
         let prog = compile_source("s", src).unwrap();
         let svg = emit_svg_from_program(&prog).unwrap();
         assert!(svg.contains("points=\"\""));
         assert!(!svg.contains("secret"));
+        assert!(!svg.contains("NaN"));
 
         let bad_mesh = MeshData {
             id: 2,
