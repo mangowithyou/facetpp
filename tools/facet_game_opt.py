@@ -148,7 +148,13 @@ def diagnose_gamemode() -> dict:
         findings.append({"sev": "P2", "issue": "32-bit libgamemodeauto.so.0 missing (breaks older 32-bit Proton/Wine games)", "fix": "Install lib32-gamemode (Arch) or gamemode:i386 (Debian/Ubuntu)."})
     if not ini_paths:
         findings.append({"sev": "P2", "issue": "No ~/.config/gamemode.ini or /etc/gamemode.ini found", "fix": "Optional: create ~/.config/gamemode.ini with desiredgov=performance, renice=10, inhibit_screensaver=1."})
-    if not in_gm_group and "gamemode" in open("/etc/group", encoding="utf-8", errors="replace").read():
+    group_txt = ""
+    try:
+        with open("/etc/group", encoding="utf-8", errors="replace") as gf:
+            group_txt = gf.read()
+    except OSError:
+        pass
+    if not in_gm_group and "gamemode" in group_txt:
         findings.append({"sev": "P2", "issue": "Current user is not in the 'gamemode' group (renice/ioprio may fail with polkit errors)", "fix": "Run: sudo usermod -aG gamemode $USER (then re-login)."})
     if gov in ("powersave", "ondemand"):
         findings.append({"sev": "INFO", "issue": f"CPU governor is currently '{gov}' (expected on laptops when idle or using intel_pstate).", "fix": "Check GameMode switches EPP/governor while running; on intel_pstate EPP, check energy_performance_preference."})
@@ -1062,6 +1068,8 @@ def main():
         if a.mod_dir:
             res["mods"] = scan_mods(a.mod_dir)
     print(json.dumps(res, indent=2))
+    if not res.get("ok"):
+        sys.exit(1)
 
 
 if __name__ == "__main__":

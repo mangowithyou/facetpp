@@ -78,34 +78,56 @@ impl<'a> JParser<'a> {
     fn parse_str(&mut self) -> Option<String> {
         if self.b.get(self.p) != Some(&b'"') { return None; }
         self.p += 1;
-        let mut out = String::new();
+        let mut raw = Vec::<u8>::new();
         while self.p < self.b.len() {
             let c = self.b[self.p];
             self.p += 1;
-            if c == b'"' { return Some(out); }
+            if c == b'"' {
+                return String::from_utf8(raw).ok();
+            }
             if c == b'\\' {
                 let esc = *self.b.get(self.p)?;
                 self.p += 1;
                 match esc {
-                    b'"' => out.push('"'),
-                    b'\\' => out.push('\\'),
-                    b'/' => out.push('/'),
-                    b'n' => out.push('\n'),
-                    b'r' => out.push('\r'),
-                    b't' => out.push('\t'),
+                    b'"' => raw.push(b'"'),
+                    b'\\' => raw.push(b'\\'),
+                    b'/' => raw.push(b'/'),
+                    b'b' => raw.push(0x08),
+                    b'f' => raw.push(0x0C),
+                    b'n' => raw.push(b'\n'),
+                    b'r' => raw.push(b'\r'),
+                    b't' => raw.push(b'\t'),
                     b'u' => {
-                        if self.p + 4 <= self.b.len() {
-                            let hex = std::str::from_utf8(&self.b[self.p..self.p + 4]).ok()?;
-                            self.p += 4;
-                            if let Ok(code) = u32::from_str_radix(hex, 16) {
-                                if let Some(ch) = char::from_u32(code) { out.push(ch); }
+                        if self.p + 4 > self.b.len() { return None; }
+                        let hex = std::str::from_utf8(&self.b[self.p..self.p + 4]).ok()?;
+                        self.p += 4;
+                        let code = u16::from_str_radix(hex, 16).ok()?;
+                        let ch_opt = if (0xD800..=0xDBFF).contains(&code)
+                            && self.p + 6 <= self.b.len()
+                            && self.b[self.p] == b'\\'
+                            && self.b[self.p + 1] == b'u'
+                        {
+                            let lo_hex = std::str::from_utf8(&self.b[self.p + 2..self.p + 6]).ok()?;
+                            let lo = u16::from_str_radix(lo_hex, 16).ok()?;
+                            if (0xDC00..=0xDFFF).contains(&lo) {
+                                self.p += 6;
+                                let cp = 0x10000 + (((code - 0xD800) as u32) << 10) + ((lo - 0xDC00) as u32);
+                                char::from_u32(cp)
+                            } else {
+                                None
                             }
+                        } else {
+                            char::from_u32(code as u32)
+                        };
+                        if let Some(ch) = ch_opt {
+                            let mut buf = [0u8; 4];
+                            raw.extend_from_slice(ch.encode_utf8(&mut buf).as_bytes());
                         }
                     }
-                    x => out.push(x as char),
+                    x => raw.push(x),
                 }
             } else {
-                out.push(c as char);
+                raw.push(c);
             }
         }
         None
@@ -197,6 +219,7 @@ fn inspect_any_image(path: &Path) -> Result<String, String> {
             .status()
             .map_err(|e| format!("failed to run {}: {}", converter, e))?;
         if !st.success() {
+            let _ = fs::remove_file(&tmp);
             return Err("image conversion to PPM failed".into());
         }
         let res = ImageBuffer::read_ppm(&tmp);
@@ -704,5 +727,17 @@ fn main() {
         };
         let _ = writeln!(stdout, "{}", reply);
         let _ = stdout.flush();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_jparser_utf8_and_surrogate_pair() {
+        let raw = r#"{"msg":"café — 90°C \uD83D\uDE80"}"#;
+        let val = JParser { b: raw.as_bytes(), p: 0 }.parse().unwrap();
+        assert_eq!(val.get("msg").and_then(|v| v.as_str()), Some("café — 90°C 🚀"));
     }
 }

@@ -8,6 +8,7 @@
   function readLeb(u8, p) {
     let v = 0, s = 0, b = 0;
     do {
+      if (p.i >= u8.length || s > 28) throw new Error("Truncated LEB128 header");
       b = u8[p.i++];
       v |= (b & 127) << s;
       s += 7;
@@ -193,10 +194,12 @@
     const w = opts.width || el.clientWidth || 560;
     const h = opts.height || el.clientHeight || 315;
     canvas.width = w; canvas.height = h;
+    if (typeof el._facetStop === "function") el._facetStop();
     el.innerHTML = "";
     el.appendChild(canvas);
 
     const res = await fetch(src);
+    if (!res.ok) throw new Error(`Failed to fetch ${src}: HTTP ${res.status}`);
     const buf = await res.arrayBuffer();
     const { gemb, wasm } = extractGemb(buf);
     let wasmInfo = null;
@@ -238,10 +241,10 @@
         ws.onmessage = (ev) => {
           try {
             const m = JSON.parse(ev.data);
-            if (typeof m.x === "number") state.cx = m.x;
-            if (typeof m.y === "number") state.cy = m.y;
-            if (typeof m.glow === "number") state.glow = m.glow;
-            if (m.state) state.ipcState = m.state;
+            if (Number.isFinite(m.x)) state.cx = Math.max(0, Math.min(1, m.x));
+            if (Number.isFinite(m.y)) state.cy = Math.max(0, Math.min(1, m.y));
+            if (Number.isFinite(m.glow)) state.glow = Math.max(0.1, Math.min(4, m.glow));
+            if (typeof m.state === "string") state.ipcState = m.state;
             if (m.pulse) state.pulse = 1;
           } catch (_) {}
         };
@@ -357,21 +360,27 @@
     }
     if (typeof requestAnimationFrame === "function") requestAnimationFrame(tick);
     const info = { meta, wasmInfo, backend, entities: ents.length, stop: () => { state.stopped = true; if (state.ws) state.ws.close(); } };
+    el._facetStop = info.stop;
     if (typeof opts.onReady === "function") opts.onReady(info);
     return info;
   }
 
-  if (typeof customElements !== "undefined" && typeof HTMLElement !== "undefined" && !customElements.get("gem-app")) {
-    class GemAppElement extends HTMLElement {
-      connectedCallback() {
-        const src = this.getAttribute("src");
-        if (src) mount(this, src, { ws: this.getAttribute("ws") || undefined });
+  function _defineAppTag(tagName) {
+    if (typeof customElements !== "undefined" && typeof HTMLElement !== "undefined" && !customElements.get(tagName)) {
+      class FacetAppElement extends HTMLElement {
+        connectedCallback() {
+          const src = this.getAttribute("src");
+          if (src) mount(this, src, { ws: this.getAttribute("ws") || undefined });
+        }
+        disconnectedCallback() { if (this._facetStop) this._facetStop(); }
       }
-      disconnectedCallback() { if (this._h) this._h.stop(); }
+      customElements.define(tagName, FacetAppElement);
     }
-    customElements.define("gem-app", GemAppElement);
   }
+  _defineAppTag("facet-app");
+  _defineAppTag("gem-app");
 
   root.Gem = { mount, extractGemb, decodeGemb };
-  if (typeof module !== "undefined" && module.exports) module.exports = root.Gem;
+  root.Facet = root.Gem;
+  if (typeof module !== "undefined" && module.exports) module.exports = root.Facet;
 })(typeof globalThis !== "undefined" ? globalThis : window);

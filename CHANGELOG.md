@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased (main)
+- **MCP JSON-RPC UTF-8 & surrogate-pair fix (`facet-mcp`):** replaced byte-as-Latin1 string decoding in `JParser::parse_str` with UTF-8 byte buffering plus UTF-16 surrogate-pair decoding (`\uD83D\uDE80`), and cleaned up temp PPM files on conversion error.
+- **Web loader & game-opt hardening (`web/facet-load.js`, `facet-game-opt`):** guarded `readLeb` against truncated WASM headers, checked `fetch` HTTP status, validated finite WebSocket cursor coordinates, fixed remount leak via `el._facetStop`, added `<facet-app>` and `globalThis.Facet` aliases, safely closed `/etc/group` in `diagnose_gamemode()`, and made `facet-game-opt` exit non-zero on `ok: false`.
 - **Legacy Gem++ installer bugs fixed (`setup.py`):** restored `GEMPP_HOME` fallback (previously duplicated `FACETPP_HOME`) and fixed `LEGACY_RUST_ALIASES` key `"gem-mcp": "facet-mcp"` (previously `"facet-mcp": "facet-mcp"`, skipping the `gem-mcp` alias).
 - **Cross-tool reference palette & texture fixes (`facet_blender_hero_kit.py`, `facet_tex_gen.py`):** fixed `load_ref_palette()` to parse `facet-ref` dict palette entries (`{"hex": "#...", "pct": ...}`) alongside legacy strings and close manifest file handles cleanly; guarded `_hex_to_rgb01` against malformed hex and clamped PBR texture `--size` to `[16, 4096]`.
 - **ECS full-table safety (`facet-core`):** added `EcsSoA::try_spawn` and updated `fill_procedural` so spawning into a full ECS table stops cleanly instead of silently overwriting entity `0`.
