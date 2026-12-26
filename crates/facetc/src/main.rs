@@ -132,35 +132,35 @@ fn doc_json() -> &'static str {
 }
 
 fn load_program(path: &Path) -> Result<facet_core::ast::Program, i32> {
-    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
-    match ext {
+    let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+    match ext.as_str() {
         "gemb" => {
             let bytes = fs::read(path).map_err(|e| {
-                eprintln!("{{\"v\":1,\"ok\":false,\"err\":\"E_IO\",\"got\":\"{}\"}}", e);
+                eprintln!("{{\"v\":1,\"ok\":false,\"err\":\"E_IO\",\"got\":\"{}\"}}", json_escape(&e.to_string()));
                 1
             })?;
             decode_gemb(&bytes).map_err(|e| {
-                eprintln!("{{\"v\":1,\"ok\":false,\"err\":\"E_GEMB\",\"got\":\"{}\"}}", e);
+                eprintln!("{{\"v\":1,\"ok\":false,\"err\":\"E_GEMB\",\"got\":\"{}\"}}", json_escape(&e));
                 1
             })
         }
         "gwasm" => {
             let bytes = fs::read(path).map_err(|e| {
-                eprintln!("{{\"v\":1,\"ok\":false,\"err\":\"E_IO\",\"got\":\"{}\"}}", e);
+                eprintln!("{{\"v\":1,\"ok\":false,\"err\":\"E_IO\",\"got\":\"{}\"}}", json_escape(&e.to_string()));
                 1
             })?;
             let gemb = extract_gemb_from_gwasm(&bytes).map_err(|e| {
-                eprintln!("{{\"v\":1,\"ok\":false,\"err\":\"E_GWASM\",\"got\":\"{}\"}}", e);
+                eprintln!("{{\"v\":1,\"ok\":false,\"err\":\"E_GWASM\",\"got\":\"{}\"}}", json_escape(&e));
                 1
             })?;
             decode_gemb(&gemb).map_err(|e| {
-                eprintln!("{{\"v\":1,\"ok\":false,\"err\":\"E_GEMB\",\"got\":\"{}\"}}", e);
+                eprintln!("{{\"v\":1,\"ok\":false,\"err\":\"E_GEMB\",\"got\":\"{}\"}}", json_escape(&e));
                 1
             })
         }
         _ => {
             let src = fs::read_to_string(path).map_err(|e| {
-                eprintln!("{{\"v\":1,\"ok\":false,\"err\":\"E_IO\",\"got\":\"{}\"}}", e);
+                eprintln!("{{\"v\":1,\"ok\":false,\"err\":\"E_IO\",\"got\":\"{}\"}}", json_escape(&e.to_string()));
                 1
             })?;
             compile_source(&path.display().to_string(), &src).map_err(|diags| {
@@ -202,7 +202,7 @@ fn main() {
             Ok(prog) => {
                 println!(
                     "{{\"v\":1,\"ok\":true,\"module\":\"{}\",\"arenas\":{},\"ecs_tables\":{},\"meshes\":{},\"shaders\":{},\"caps\":{},\"stmts\":{}}}",
-                    prog.header.id,
+                    json_escape(&prog.header.id),
                     prog.arenas.len(),
                     prog.ecs_tables.len(),
                     prog.meshes.len(),
@@ -217,7 +217,7 @@ fn main() {
             let src = match fs::read_to_string(file) {
                 Ok(s) => s,
                 Err(e) => {
-                    eprintln!("{{\"v\":1,\"ok\":false,\"err\":\"E_IO\",\"got\":\"{}\"}}", e);
+                    eprintln!("{{\"v\":1,\"ok\":false,\"err\":\"E_IO\",\"got\":\"{}\"}}", json_escape(&e.to_string()));
                     process::exit(1);
                 }
             };
@@ -235,7 +235,7 @@ fn main() {
                             let _ = fs::create_dir_all(p);
                         }
                         if let Err(e) = fs::write(&out, &patched) {
-                            eprintln!("{{\"v\":1,\"ok\":false,\"err\":\"E_IO\",\"got\":\"{}\"}}", e);
+                            eprintln!("{{\"v\":1,\"ok\":false,\"err\":\"E_IO\",\"got\":\"{}\"}}", json_escape(&e.to_string()));
                             process::exit(1);
                         }
                     } else {
@@ -262,7 +262,7 @@ fn main() {
             };
             let out_dir = PathBuf::from(opt_val(rest, "-o").unwrap_or_else(|| "build".into()));
             if let Err(e) = fs::create_dir_all(&out_dir) {
-                eprintln!("{{\"v\":1,\"ok\":false,\"err\":\"E_IO\",\"got\":\"{}\"}}", e);
+                eprintln!("{{\"v\":1,\"ok\":false,\"err\":\"E_IO\",\"got\":\"{}\"}}", json_escape(&e.to_string()));
                 process::exit(1);
             }
             let stem = file.file_stem().and_then(|s| s.to_str()).unwrap_or("app");
@@ -323,16 +323,16 @@ fn main() {
 
             println!(
                 "{{\"v\":1,\"ok\":true,\"module\":\"{}\",\"gemb\":\"{}\",\"gemb_bytes\":{},\"gwasm\":\"{}\",\"gwasm_bytes\":{},\"c\":\"{}\",\"wgsl\":\"{}\",\"glsl_vert\":\"{}\",\"glsl_frag\":\"{}\",\"native_bin\":\"{}\"}}",
-                prog.header.id,
-                p_gemb.display(),
+                json_escape(&prog.header.id),
+                json_escape(&p_gemb.display().to_string()),
                 gemb.len(),
-                p_gwasm.display(),
+                json_escape(&p_gwasm.display().to_string()),
                 gwasm.len(),
-                p_c.display(),
-                p_wgsl.display(),
-                p_vert.display(),
-                p_frag.display(),
-                native_bin
+                json_escape(&p_c.display().to_string()),
+                json_escape(&p_wgsl.display().to_string()),
+                json_escape(&p_vert.display().to_string()),
+                json_escape(&p_frag.display().to_string()),
+                json_escape(&native_bin)
             );
         }
         "run" | "inspect" => {
@@ -352,7 +352,7 @@ fn main() {
                     let _ = fs::create_dir_all(p);
                 }
                 if let Err(e) = res.framebuffer.write_ppm_p6(Path::new(&ppm)) {
-                    eprintln!("{{\"v\":1,\"ok\":false,\"err\":\"E_IO\",\"got\":\"{}\"}}", e);
+                    eprintln!("{{\"v\":1,\"ok\":false,\"err\":\"E_IO\",\"got\":\"{}\"}}", json_escape(&e));
                     process::exit(1);
                 }
             }
@@ -392,8 +392,8 @@ fn main() {
                     }
                     println!(
                         "{{\"v\":1,\"ok\":true,\"format\":\"svg\",\"svg\":\"{}\",\"png\":\"{}\",\"png_rendered\":{}}}",
-                        p_svg.display(),
-                        if png_ok { p_png.display().to_string() } else { "".into() },
+                        json_escape(&p_svg.display().to_string()),
+                        if png_ok { json_escape(&p_png.display().to_string()) } else { "".into() },
                         png_ok
                     );
                 }
@@ -440,11 +440,15 @@ fn main() {
                     }
                     println!(
                         "{{\"v\":1,\"ok\":true,\"format\":\"{}\",\"obj\":\"{}\",\"gltf\":\"{}\",\"extra\":\"{}\",\"mesh\":{}}}",
-                        fmt, p_obj.display(), p_gltf.display(), extra, rep.to_json()
+                        json_escape(&fmt),
+                        json_escape(&p_obj.display().to_string()),
+                        json_escape(&p_gltf.display().to_string()),
+                        json_escape(&extra),
+                        rep.to_json()
                     );
                 }
                 other => {
-                    eprintln!("{{\"v\":1,\"ok\":false,\"err\":\"E_FORMAT\",\"got\":\"{}\"}}", other);
+                    eprintln!("{{\"v\":1,\"ok\":false,\"err\":\"E_FORMAT\",\"got\":\"{}\"}}", json_escape(other));
                     process::exit(2);
                 }
             }
@@ -455,6 +459,10 @@ fn main() {
                 Err(c) => process::exit(c),
             };
             let out = PathBuf::from(opt_val(rest, "-o").unwrap_or_else(|| format!("build/{}.mp4", file.file_stem().and_then(|s| s.to_str()).unwrap_or("video"))));
+            if out.is_dir() {
+                eprintln!("{{\"v\":1,\"ok\":false,\"err\":\"E_RENDER\",\"got\":\"{}\"}}", json_escape("output path is a directory; pass a file like out.mp4"));
+                process::exit(1);
+            }
             if let Some(p) = out.parent() { let _ = fs::create_dir_all(p); }
             let fps = opt_val(rest, "--fps").and_then(|s| s.parse().ok());
             let frames = opt_val(rest, "--frames").and_then(|s| s.parse().ok());
@@ -462,12 +470,12 @@ fn main() {
             let h = opt_val(rest, "--h").and_then(|s| s.parse().ok());
             let audio = opt_val(rest, "--audio");
             if let Some(bp) = opt_val(rest, "--blender-py") {
-                let _ = fs::write(&bp, emit_blender_video_script(&prog, out.to_str().unwrap_or("out.mp4")));
+                let _ = fs::write(&bp, emit_blender_video_script(&prog, &out.display().to_string()));
             }
             match render_video_ffmpeg(&prog, &out, fps, frames, w, h, audio.as_deref()) {
                 Ok(j) => println!("{}", j),
                 Err(e) => {
-                    eprintln!("{{\"v\":1,\"ok\":false,\"err\":\"E_RENDER\",\"got\":\"{}\"}}", e);
+                    eprintln!("{{\"v\":1,\"ok\":false,\"err\":\"E_RENDER\",\"got\":\"{}\"}}", json_escape(&e));
                     process::exit(1);
                 }
             }
@@ -476,7 +484,7 @@ fn main() {
             let src = match fs::read_to_string(file) {
                 Ok(s) => s,
                 Err(e) => {
-                    eprintln!("{{\"v\":1,\"ok\":false,\"err\":\"E_IO\",\"got\":\"{}\"}}", e);
+                    eprintln!("{{\"v\":1,\"ok\":false,\"err\":\"E_IO\",\"got\":\"{}\"}}", json_escape(&e.to_string()));
                     process::exit(1);
                 }
             };
@@ -592,7 +600,7 @@ fn main() {
             };
             println!(
                 "{{\"v\":1,\"ok\":true,\"module\":\"{}\",\"caps\":{},\"est_tokens\":{},\"stmts\":{},\"has_2d_canvas\":{},\"has_video_anim\":{},\"arenas\":[{}],\"meshes\":[{}],\"shaders\":[{}],\"unused_arenas\":[{}],\"unused_shaders\":[{}]}}",
-                prog.header.id,
+                json_escape(&prog.header.id),
                 prog.caps,
                 est_toks,
                 prog.stmts.len(),
@@ -606,12 +614,24 @@ fn main() {
             );
         }
         "stats" => {
-            let src = match fs::read_to_string(file) {
-                Ok(s) => s,
-                Err(e) => {
-                    eprintln!("{{\"v\":1,\"ok\":false,\"err\":\"E_IO\",\"got\":\"{}\"}}", e);
-                    process::exit(1);
+            let ext = file.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+            let (raw_bytes, raw_lines, est_toks) = if ext == "gemb" || ext == "gwasm" {
+                match fs::metadata(file) {
+                    Ok(m) => (m.len() as usize, 0usize, 0usize),
+                    Err(e) => {
+                        eprintln!("{{\"v\":1,\"ok\":false,\"err\":\"E_IO\",\"got\":\"{}\"}}", json_escape(&e.to_string()));
+                        process::exit(1);
+                    }
                 }
+            } else {
+                let src = match fs::read_to_string(file) {
+                    Ok(s) => s,
+                    Err(e) => {
+                        eprintln!("{{\"v\":1,\"ok\":false,\"err\":\"E_IO\",\"got\":\"{}\"}}", json_escape(&e.to_string()));
+                        process::exit(1);
+                    }
+                };
+                (src.len(), src.lines().count(), estimate_tokens(&src))
             };
             let prog = match load_program(file) {
                 Ok(p) => p,
@@ -627,7 +647,7 @@ fn main() {
             let active_caps: Vec<String> = cap_bits.iter().filter(|(b, _)| (prog.caps & b) != 0).map(|(_, n)| format!("\"{}\"", n)).collect();
             println!(
                 "{{\"v\":1,\"ok\":true,\"module\":\"{}\",\"bytes\":{},\"lines\":{},\"est_tokens\":{},\"stmts\":{},\"arenas\":{},\"arena_bytes\":{},\"ecs_tables\":{},\"meshes\":{},\"shaders\":{},\"caps_mask\":{},\"caps\":[{}],\"op_freq\":{{{}}}}}",
-                prog.header.id, src.len(), src.lines().count(), estimate_tokens(&src),
+                json_escape(&prog.header.id), raw_bytes, raw_lines, est_toks,
                 prog.stmts.len(), prog.arenas.len(), arena_bytes, prog.ecs_tables.len(),
                 prog.meshes.len(), prog.shaders.len(), prog.caps, active_caps.join(","), op_parts.join(",")
             );
@@ -638,7 +658,7 @@ fn main() {
                 if let Ok(rd) = fs::read_dir(file) {
                     for ent in rd.flatten() {
                         let p = ent.path();
-                        if p.extension().and_then(|e| e.to_str()) .map(|e| e == "fpp" || e == "gpp") == Some(true) {
+                        if p.extension().and_then(|e| e.to_str()).map(|e| e.eq_ignore_ascii_case("fpp") || e.eq_ignore_ascii_case("gpp")) == Some(true) {
                             let nm = p.file_name().and_then(|n| n.to_str()).unwrap_or("");
                             if !nm.contains("broken_") {
                                 files.push(p);

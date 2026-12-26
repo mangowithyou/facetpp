@@ -1,5 +1,6 @@
 use facet_core::checker::compile_source;
 use facet_core::codec::{decode_gemb, extract_gemb_from_gwasm};
+use facet_core::json_escape;
 use facet_core::vision::{
     analyze_image, analyze_mesh, detect_contacts, diff_images, AabbItem, ImageBuffer, MeshData,
 };
@@ -25,7 +26,7 @@ fn main() {
             };
             let p = Path::new(arg2);
             let img = ImageBuffer::read_ppm(p).unwrap_or_else(|e| {
-                eprintln!("{{\"ok\":false,\"err\":\"{}\"}}", e);
+                eprintln!("{{\"ok\":false,\"err\":\"{}\"}}", json_escape(&e));
                 process::exit(1);
             });
             let rep = analyze_image(&img);
@@ -38,7 +39,7 @@ fn main() {
             };
             let p = Path::new(arg2);
             let mesh = MeshData::load_obj(0, p).unwrap_or_else(|e| {
-                eprintln!("{{\"ok\":false,\"err\":\"{}\"}}", e);
+                eprintln!("{{\"ok\":false,\"err\":\"{}\"}}", json_escape(&e));
                 process::exit(1);
             });
             let lod_ref = args
@@ -55,12 +56,12 @@ fn main() {
             };
             let a = ImageBuffer::read_ppm(Path::new(arg2))
                 .unwrap_or_else(|e| {
-                    eprintln!("{{\"ok\":false,\"err\":\"{}\"}}", e);
+                    eprintln!("{{\"ok\":false,\"err\":\"{}\"}}", json_escape(&e));
                     process::exit(1);
                 });
             let b = ImageBuffer::read_ppm(Path::new(arg3))
                 .unwrap_or_else(|e| {
-                    eprintln!("{{\"ok\":false,\"err\":\"{}\"}}", e);
+                    eprintln!("{{\"ok\":false,\"err\":\"{}\"}}", json_escape(&e));
                     process::exit(1);
                 });
             let rep = diff_images(&a, &b);
@@ -72,35 +73,35 @@ fn main() {
                 process::exit(2);
             };
             let p = Path::new(arg2);
-            let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("");
-            let prog = match ext {
+            let ext = p.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
+            let prog = match ext.as_str() {
                 "gemb" => {
                     let bytes = fs::read(p).unwrap_or_else(|e| {
-                        eprintln!("{{\"ok\":false,\"err\":\"{}\"}}", e);
+                        eprintln!("{{\"ok\":false,\"err\":\"{}\"}}", json_escape(&e.to_string()));
                         process::exit(1);
                     });
                     decode_gemb(&bytes).unwrap_or_else(|e| {
-                        eprintln!("{{\"ok\":false,\"err\":\"{}\"}}", e);
+                        eprintln!("{{\"ok\":false,\"err\":\"{}\"}}", json_escape(&e));
                         process::exit(1);
                     })
                 }
                 "gwasm" => {
                     let bytes = fs::read(p).unwrap_or_else(|e| {
-                        eprintln!("{{\"ok\":false,\"err\":\"{}\"}}", e);
+                        eprintln!("{{\"ok\":false,\"err\":\"{}\"}}", json_escape(&e.to_string()));
                         process::exit(1);
                     });
                     let gemb = extract_gemb_from_gwasm(&bytes).unwrap_or_else(|e| {
-                        eprintln!("{{\"ok\":false,\"err\":\"{}\"}}", e);
+                        eprintln!("{{\"ok\":false,\"err\":\"{}\"}}", json_escape(&e));
                         process::exit(1);
                     });
                     decode_gemb(&gemb).unwrap_or_else(|e| {
-                        eprintln!("{{\"ok\":false,\"err\":\"{}\"}}", e);
+                        eprintln!("{{\"ok\":false,\"err\":\"{}\"}}", json_escape(&e));
                         process::exit(1);
                     })
                 }
                 _ => {
                     let src = fs::read_to_string(p).unwrap_or_else(|e| {
-                        eprintln!("{{\"ok\":false,\"err\":\"{}\"}}", e);
+                        eprintln!("{{\"ok\":false,\"err\":\"{}\"}}", json_escape(&e.to_string()));
                         process::exit(1);
                     });
                     compile_source(&p.display().to_string(), &src).unwrap_or_else(|diags| {

@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased (main)
+- **Video render safety & CLI JSON/binary polish (`video.rs`, `facetc`, `facet-vision`):**
+  - `video.rs`: guarded negative `an`/`au` string IDs via `u32::try_from`, clamped override video dimensions (`<= 3840x2160`), `fps` (`[1, 120]`), `frames` (`[1, 3600]`), `td.cap <= 100_000`, and negative `ef` counts, checked `rgb_buf` allocation overflow, rejected directory output paths before spawning `ffmpeg`, and reaped `ffmpeg` on write errors to prevent zombie processes.
+  - `facetc`: wrapped all JSON error/path/module outputs in `json_escape()` (fixes malformed JSON on Windows backslash paths), added `.gemb`/`.gwasm` support to `facetc stats` (avoids UTF-8 `read_to_string` failure), rejected directory paths in `facetc render`, used `out.display()` for `--blender-py`, and matched `.fpp`/`.gpp`/`.gemb`/`.gwasm` case-insensitively.
+  - `facet-vision`: escaped all JSON error outputs via `json_escape()` and matched `.gemb`/`.gwasm` case-insensitively.
 - **IPC auth-bypass fix, MCP injection/traversal fixes, VM/diag/lift hardening (`facet-ipc`, `facet-mcp`, `facet-lift`, `vm.rs`, `diag.rs`):**
   - `facet-ipc`: replaced substring-based `get_field` in `process_cursor_msg()` with a top-level JSON object scanner that skips quoted/escaped string values (blocks `"note":"\"cap\":\"<tok>\""` auth spoofing), validated `seq`/`pulse` integers and finite `x`/`y` floats + JSON-escaped `state`, added `read_line_bounded(..., 65536)` in Unix/TCP servers, and escaped startup `sock`/`addr` JSON.
   - `facet-mcp`: added `py_quote()` in `facet_blender_run`'s auto-view script (fixes Windows trailing-backslash SyntaxError & quote injection), fixed double-escaped `\\n` in `log_tail`, added `safe_stem()` path-traversal guard on `name` (`facet_draw_2d`, `facet_export_3d`, `facet_blender_run`), added `JParser` nesting-depth cap (`<= 64`), checked `magick -version` exit status + `as_os_str()`, JSON-escaped `p.header.id`/`ext`, and propagated non-zero exits from `facet_doctor` & `facet_clock_tune`.

@@ -50,8 +50,8 @@ pub fn extract_video_spec(prog: &Program) -> VideoSpec {
                 spec.w = (st.args[2].as_i64().unwrap_or(320).clamp(64, 1920) & !1) as u32;
                 spec.h = (st.args[3].as_i64().unwrap_or(180).clamp(64, 1080) & !1) as u32;
                 spec.codec = st.args[4].as_i64().unwrap_or(0).clamp(0, 2) as u8;
-                let sid = st.args[5].as_i64().unwrap_or(0) as u32;
-                if let Some(s) = prog.get_string(sid) {
+                let sid_opt = st.args[5].as_i64().and_then(|v| u32::try_from(v).ok());
+                if let Some(s) = sid_opt.and_then(|sid| prog.get_string(sid)) {
                     if !s.is_empty() && s != "-" {
                         spec.out_name = s.to_string();
                     }
@@ -78,8 +78,8 @@ pub fn extract_video_spec(prog: &Program) -> VideoSpec {
                 spec.rt_denoise = st.args[2].as_i64().unwrap_or(1) != 0;
             }
             "au" if st.args.len() == 3 => {
-                let sid = st.args[2].as_i64().unwrap_or(0) as u32;
-                if let Some(s) = prog.get_string(sid) {
+                let sid_opt = st.args[2].as_i64().and_then(|v| u32::try_from(v).ok());
+                if let Some(s) = sid_opt.and_then(|sid| prog.get_string(sid)) {
                     spec.audio_path = Some(s.to_string());
                 }
             }
@@ -135,11 +135,14 @@ pub fn render_video_ffmpeg(
     audio_override: Option<&str>,
 ) -> Result<String, String> {
     let mut spec = extract_video_spec(prog);
-    if let Some(v) = override_fps { spec.fps = v.max(1); }
-    if let Some(v) = override_frames { spec.frames = v.max(1); }
-    if let Some(v) = override_w { spec.w = (v & !1).max(64); }
-    if let Some(v) = override_h { spec.h = (v & !1).max(64); }
+    if let Some(v) = override_fps { spec.fps = v.clamp(1, 120); }
+    if let Some(v) = override_frames { spec.frames = v.clamp(1, 3600); }
+    if let Some(v) = override_w { spec.w = (v & !1).clamp(64, 3840); }
+    if let Some(v) = override_h { spec.h = (v & !1).clamp(64, 2160); }
     if let Some(a) = audio_override { spec.audio_path = Some(a.to_string()); }
+    if out_path.is_dir() {
+        return Err(format!("output path is a directory: {}", out_path.display()));
+    }
 
     let ext = out_path.extension().and_then(|e| e.to_str()).unwrap_or("mp4").to_ascii_lowercase();
     let mut args = vec![
@@ -180,14 +183,14 @@ pub fn render_video_ffmpeg(
     // Set up deterministic ECS world matching vm.rs
     let mut tables: HashMap<u32, EcsSoA> = HashMap::new();
     for td in &prog.ecs_tables {
-        tables.insert(td.id, EcsSoA::new(td.id, td.cap));
+        tables.insert(td.id, EcsSoA::new(td.id, td.cap.min(100_000)));
     }
     let mut tick_ops: Vec<(u32, u32)> = Vec::new();
     for s in &prog.stmts {
         match s.op.as_str() {
             "ef" if s.args.len() >= 4 => {
                 let tid = s.args[0].as_i64().unwrap_or(0) as u32;
-                let cnt = s.args[1].as_i64().unwrap_or(0) as usize;
+                let cnt = s.args[1].as_i64().unwrap_or(0).max(0) as usize;
                 let sd = s.args[2].as_i64().unwrap_or(42) as u32;
                 let mode = s.args[3].as_i64().unwrap_or(0) as u32;
                 if let Some(tbl) = tables.get_mut(&tid) {
@@ -206,7 +209,11 @@ pub fn render_video_ffmpeg(
     let exposure = prog.shaders.first().map(|s| s.exposure as f32 / 100.0).unwrap_or(1.15);
     let dt = 1.0f32 / spec.fps.max(1) as f32;
 
-    let mut rgb_buf = vec![0u8; (spec.w * spec.h * 3) as usize];
+    let rgb_len = (spec.w as usize)
+        .checked_mul(spec.h as usize)
+        .and_then(|p| p.checked_mul(3))
+        .ok_or("video frame buffer overflow")?;
+    let mut rgb_buf = vec![0u8; rgb_len];
     for f in 0..spec.frames {
         let t_s = f as f32 * dt;
         for &(tid, op) in &tick_ops {
@@ -224,7 +231,11 @@ pub fn render_video_ffmpeg(
             rgb_buf[i * 3 + 1] = (px[1].clamp(0.0, 1.0) * 255.0) as u8;
             rgb_buf[i * 3 + 2] = (px[2].clamp(0.0, 1.0) * 255.0) as u8;
         }
-        stdin.write_all(&rgb_buf).map_err(|e| format!("ffmpeg write failed: {}", e))?;
+        if let Err(e) = stdin.write_all(&rgb_buf) {
+            drop(stdin);
+            let _ = child.wait();
+            return Err(format!("ffmpeg write failed: {}", e));
+        }
     }
     drop(stdin);
     let st = child.wait().map_err(|e| e.to_string())?;
