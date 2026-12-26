@@ -7,6 +7,7 @@ import json
 import math
 import os
 import random
+import tempfile
 import bpy
 import bmesh
 from mathutils import Vector, Matrix
@@ -24,7 +25,10 @@ def hex_to_linear_rgb(hx: str) -> tuple[float, float, float]:
     h = hx.strip().lstrip("#")
     if len(h) != 6:
         return (0.5, 0.5, 0.5)
-    r, g, b = int(h[0:2], 16) / 255.0, int(h[2:4], 16) / 255.0, int(h[4:6], 16) / 255.0
+    try:
+        r, g, b = int(h[0:2], 16) / 255.0, int(h[2:4], 16) / 255.0, int(h[4:6], 16) / 255.0
+    except ValueError:
+        return (0.5, 0.5, 0.5)
     return (_srgb_to_lin(r), _srgb_to_lin(g), _srgb_to_lin(b))
 
 
@@ -88,17 +92,17 @@ def make_lofted_tube(name: str, rings: list[tuple[Vector, float, float]], segs: 
 def polish_hero_object(obj, subsurf_levels: int = 1, bevel_width: float = 0.0, bevel_segs: int = 2, solidify: float = 0.0):
     """Apply clean non-tearing modifier stack (Solidify -> Bevel -> Subsurf) + outward normals."""
     if solidify > 0.0:
-        ms = obj.modifiers.new("GemSolidify", 'SOLIDIFY')
+        ms = obj.modifiers.new("FacetSolidify", 'SOLIDIFY')
         ms.thickness = solidify
         ms.offset = 1.0
     if bevel_width > 0.0:
-        mb = obj.modifiers.new("GemBevel", 'BEVEL')
+        mb = obj.modifiers.new("FacetBevel", 'BEVEL')
         mb.width = bevel_width
         mb.segments = bevel_segs
         mb.limit_method = 'ANGLE'
         mb.use_clamp_overlap = True
     if subsurf_levels > 0:
-        sd = obj.modifiers.new("GemSubsurf", 'SUBSURF')
+        sd = obj.modifiers.new("FacetSubsurf", 'SUBSURF')
         sd.levels = subsurf_levels
         sd.render_levels = subsurf_levels
     bpy.context.view_layer.objects.active = obj
@@ -168,6 +172,7 @@ def make_breakable_crate(name: str, size: float = 1.0, chunks: int = 6, mat=None
                                          location=(sx * (size * 0.48), sy * (size * 0.48), 0.0))
             st.parent = body
     chunk_objs = []
+    chunks = max(1, int(chunks))
     rng = random.Random(7)
     for i in range(chunks):
         ang = (i / chunks) * math.tau
@@ -282,7 +287,7 @@ def box_project_uv(obj, scale: float = 1.0):
 
 
 def make_textured_pbr_mat(name: str, preset: str = "fabric", base_hex: str | None = None,
-                          tex_dir: str = "/tmp/facetpp_textures", size: int = 512,
+                          tex_dir: str | None = None, size: int = 512,
                           seed: int = 42, normal_strength: float = 0.85, metallic: float | None = None):
     """Create a REAL image-textured Principled BSDF (albedo + roughness + normal + ORM) that exports INTO .glb!
     Avoids flat solid-color plastic on skin, hats, clothes, wood, leather, metal, and concrete.
@@ -291,7 +296,12 @@ def make_textured_pbr_mat(name: str, preset: str = "fabric", base_hex: str | Non
     _sdir = os.path.dirname(os.path.abspath(__file__))
     if _sdir not in _sys.path:
         _sys.path.append(_sdir)
-    import gem_tex_gen as tg
+    if tex_dir is None:
+        tex_dir = os.path.join(tempfile.gettempdir(), "facetpp_textures")
+    try:
+        import facet_tex_gen as tg
+    except ImportError:
+        import gem_tex_gen as tg
     res = tg.generate_pbr_textures(tex_dir, name, preset=preset, base_hex=base_hex, size=size, seed=seed, metallic_override=metallic)
     paths = res["paths"]
 
@@ -365,6 +375,9 @@ def finalize_and_export(out_dir: str, name: str, draco: bool = False):
             mn.x = min(mn.x, wc.x); mn.y = min(mn.y, wc.y); mn.z = min(mn.z, wc.z)
             mx.x = max(mx.x, wc.x); mx.y = max(mx.y, wc.y); mx.z = max(mx.z, wc.z)
 
+    if not meshes:
+        mn = Vector((-0.5, -0.5, -0.5))
+        mx = Vector((0.5, 0.5, 0.5))
     ctr = (mn + mx) * 0.5
     rad = max((mx - mn).length * 0.5, 0.35)
     sc = bpy.context.scene

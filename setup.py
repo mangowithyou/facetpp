@@ -23,6 +23,7 @@ import json
 import os
 import platform
 import re
+import shlex
 import shutil
 import stat
 import subprocess
@@ -281,7 +282,7 @@ def _write_shim(name: str, py_file: Path, dry_run: bool) -> None:
         body = f'@echo off\r\npython "{py_file}" %*\r\n'
     else:
         shim = GEM_BIN / name
-        body = f'#!/bin/sh\nexec "{sys.executable}" "{py_file}" "$@"\n'
+        body = f'#!/bin/sh\nexec {shlex.quote(sys.executable)} {shlex.quote(str(py_file))} "$@"\n'
     if dry_run:
         print(f"  [dry-run] shim -> {shim}")
         return
@@ -348,10 +349,12 @@ def _safe_extract_tar(tf: tarfile.TarFile, dest: Path) -> None:
 
 def _safe_extract_zip(zf: zipfile.ZipFile, dest: Path) -> None:
     base = dest.resolve()
-    for name in zf.namelist():
-        target = (base / name).resolve()
+    for zi in zf.infolist():
+        if stat.S_ISLNK(zi.external_attr >> 16):
+            raise ValueError(f"unsafe zip entry (symlink): {zi.filename}")
+        target = (base / zi.filename).resolve()
         if base != target and base not in target.parents:
-            raise ValueError(f"unsafe zip entry: {name}")
+            raise ValueError(f"unsafe zip entry: {zi.filename}")
     zf.extractall(base)
 
 
@@ -560,7 +563,7 @@ def _upsert_fenced_md(path: Path, block: str, dry_run: bool, header: str = "") -
         txt = path.read_text(encoding="utf-8", errors="ignore")
         pat = re.compile(r"(?:" + re.escape(MARKER_START) + r".*?" + re.escape(MARKER_END) + r"|<!-- GEMPP:START -->.*?<!-- GEMPP:END -->)", re.S)
         if pat.search(txt):
-            new_txt = pat.sub(block, txt, count=1)
+            new_txt = pat.sub(lambda _m: block, txt, count=1)
         else:
             sep = "\n\n" if txt.strip() else ""
             new_txt = txt.rstrip() + sep + block + "\n"
@@ -968,6 +971,12 @@ def main() -> int:
 
     if args.uninstall:
         if GEM_HOME.exists():
+            resolved = GEM_HOME.resolve()
+            if resolved == HOME.resolve() or len(resolved.parts) < 3 or (
+                resolved.name not in (".facet++", ".gem++", "facetpp") and not (resolved / "bin" / ("facetc.exe" if os.name == "nt" else "facetc")).exists()
+            ):
+                print(f"[!] Refusing to remove unexpected directory: {resolved}", file=sys.stderr)
+                return 1
             if args.dry_run:
                 print(f"[dry-run] rm -rf {GEM_HOME}")
             else:
@@ -1011,7 +1020,11 @@ def main() -> int:
     # Register any --manual-app entries first
     manual_selected: list[dict[str, Any]] = []
     for spec in args.manual_app:
-        entry = _parse_manual_spec(spec)
+        try:
+            entry = _parse_manual_spec(spec)
+        except ValueError as e:
+            print(f"[!] Invalid --manual-app '{spec}': {e}", file=sys.stderr)
+            return 1
         _save_custom_app(entry, args.dry_run)
         rp = Path(os.path.expanduser(entry["rules_path"]))
         mp = Path(os.path.expanduser(entry["mcp_path"])) if entry["mcp_path"] else None
@@ -1029,6 +1042,10 @@ def main() -> int:
     chosen: list[dict[str, Any]] = []
     if args.apps:
         want = {x.strip().lower() for x in args.apps.split(",") if x.strip()}
+        known = {a["id"] for a in catalog}
+        unknown = sorted(want - known)
+        if unknown:
+            print(f"[!] Warning: unknown app ID(s) ignored: {', '.join(unknown)}", file=sys.stderr)
         chosen = [a for a in catalog if a["id"] in want]
     elif args.all_detected:
         chosen = [a for a in catalog if a["detect"]()]

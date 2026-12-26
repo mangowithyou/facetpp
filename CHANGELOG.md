@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased (main)
+- **Hero-kit import crash & `setup.py` safety fixes (`facet_blender_hero_kit.py`, `setup.py`):**
+  - `facet_blender_hero_kit.py`: fixed `ModuleNotFoundError` (`import gem_tex_gen` → `facet_tex_gen` with legacy fallback), made default `tex_dir` cross-OS (`tempfile.gettempdir()`), replaced `Gem*` modifier names with `Facet*`, guarded malformed hex in `hex_to_linear_rgb`, clamped `chunks >= 1`, and guarded empty `meshes` bounds in `finalize_and_export`.
+  - `setup.py`: fixed **`re.sub` Windows-path crash** in `_upsert_fenced_md()` (`lambda _m: block` avoids `\U` backreference errors), added `shlex.quote` for POSIX shims, rejected zip symlinks in `_safe_extract_zip()`, guarded `--uninstall` against unsafe `FACETPP_HOME` targets, handled invalid `--manual-app` cleanly, and warned on unknown `--apps` IDs.
 - **Web loader, Android AXML, doctor & perf-audit hardening:**
   - `web/facet-load.js`: added WASM custom-section/name bounds checks, `.gemb` header & `rStr()` truncation guards, and spawn-count clamping (`<= 2000`) to prevent tab hangs on malformed binaries.
   - `facet-android`: bounded binary AXML string-pool `str_cnt` and chunk offsets (prevents uncaught `struct.error` on corrupt APKs), required `os.path.isfile(path)`, and clamped `logcat --lines` to `[1, 5000]`.
