@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased (main)
+- **CI `bodyLen` fixture fix, signed non-finite float literals, Unreal scaffold & ADB safety (`ci.yml`, `facet-core`, `facet_unreal.py`, `facet_android.py`):**
+  - `ci.yml`: fixed `web/facet-load.js` `decodeGemb` fixture `bodyLen` to `3` and added `Bad GEMB bodyLen` assertion, plus checks for `facetc stats` (`est_vram_mb`, `has_stream`) and bare-Python CLI `--list`/`--help` (`facet_tex_gen.py`, `facet_3dfind_prep.py`, `facet_ref.py`).
+  - `facet-core/src/lexer_parser.rs`: recognized `+inf`, `+infinity`, `-nan`, and `+nan` float literals alongside existing `-inf`/`nan`/`inf`.
+  - `facet-core/src/diag.rs`: updated `apply_patches` doc comment from `gemc` to `facetc`.
+  - `facet_unreal.py`: aligned inline `ABreakableProp` C++ scaffold with the guarded template (`bBroken` re-entry guard, `Damage <= 0.0f` check, disable physics/collision on `Shatter()`).
+  - `facet_android.py`: added `--filter` choices (`crash|unity|godot|vulkan|all`), rejected leading-`-` `adb -s` serial values, and passed `os.path.abspath` to `adb install -r`.
 - **Packaged `facetpp-setup` binary discovery, release shim fallbacks & config/loader safety (`setup.py`, `release.yml`, `facet_game_opt.py`, `facet-load.js`):**
   - `setup.py`: fixed `--skip-build` so packaged releases (`.deb`, `.rpm`, `.pkg`, `.AppImage`, `.tar.gz`, `.zip`) locate prebuilt binaries across `target/release/`, `bin/`, `<pkg>/usr/bin/`, and `PATH` instead of failing on missing `target/release/`, and skipped self-copy when source and destination resolve to the same file.
   - `release.yml`: added `python3`/`python` fallback on POSIX `facetpp-setup`/`AppRun` shims and `python`/`py -3` (`goto`-based, no delayed-expansion bug) fallback on Windows `facetpp-setup.cmd`.

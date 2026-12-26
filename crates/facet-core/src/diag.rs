@@ -66,7 +66,7 @@ impl Diagnostic {
     }
 }
 
-/// Apply deterministic non-overlapping patches emitted by `gemc`.
+/// Apply deterministic non-overlapping patches emitted by `facetc`.
 /// Returns `(patched_source, applied_count)`.
 pub fn apply_patches(source: &str, diags: &[Diagnostic]) -> (String, usize) {
     let had_trailing_nl = source.ends_with('\n');

@@ -214,6 +214,8 @@ def _adb(args: list[str], serial: str | None = None, timeout: int = 12) -> tuple
         return 127, "adb not installed"
     cmd = ["adb"]
     if serial:
+        if serial.startswith("-"):
+            return 2, f"invalid device serial: {serial}"
         cmd += ["-s", serial]
     cmd += args
     try:
@@ -278,7 +280,7 @@ def main():
     p_a = sp.add_parser("apk"); p_a.add_argument("file")
     sp.add_parser("devices")
     p_p = sp.add_parser("perf"); p_p.add_argument("--serial"); p_p.add_argument("--pkg")
-    p_l = sp.add_parser("logcat"); p_l.add_argument("--serial"); p_l.add_argument("--lines", type=int, default=300); p_l.add_argument("--filter", default="crash")
+    p_l = sp.add_parser("logcat"); p_l.add_argument("--serial"); p_l.add_argument("--lines", type=int, default=300); p_l.add_argument("--filter", choices=["crash", "unity", "godot", "vulkan", "all"], default="crash")
     p_i = sp.add_parser("install"); p_i.add_argument("file"); p_i.add_argument("--serial")
     a = ap.parse_args()
     if a.cmd == "apk":
@@ -294,7 +296,7 @@ def main():
         if not info.get("ok"):
             res = info
         else:
-            rc, out = _adb(["install", "-r", a.file], a.serial, timeout=60)
+            rc, out = _adb(["install", "-r", os.path.abspath(a.file)], a.serial, timeout=60)
             res = {"ok": rc == 0, "apk_abis": info.get("abis", []), "adb_out": out}
     print(json.dumps(res, indent=2))
     if not res.get("ok"):

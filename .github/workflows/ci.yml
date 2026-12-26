@@ -38,6 +38,8 @@ jobs:
           "$BIN/facetc" doc --json > /dev/null
           "$BIN/facetc" test examples
           "$BIN/facetc" outline examples/openworld_slice.gpp | grep -q '"unused_shaders":\[1,2\]'
+          "$BIN/facetc" stats examples/openworld_slice.gpp | grep -q '"est_vram_mb":'
+          "$BIN/facetc" stats examples/openworld_slice.gpp | grep -q '"has_stream":true'
           "$BIN/facetc" fmt examples/charging_clock.gpp --check
           "$BIN/facet-vision" selftest
           TMP_P16=$(mktemp -d)
@@ -73,6 +75,9 @@ jobs:
           assert len(oa) == 17 and len(aa) == 17
           subprocess.check_call([sys.executable, "tools/facet_game_opt.py", "sysinfo"], stdout=subprocess.DEVNULL)
           subprocess.check_call([sys.executable, "tools/facet_clock_tune.py", "profiles"], stdout=subprocess.DEVNULL)
+          subprocess.check_call([sys.executable, "tools/facet_tex_gen.py", "--list"], stdout=subprocess.DEVNULL)
+          subprocess.check_call([sys.executable, "tools/facet_3dfind_prep.py", "--help"], stdout=subprocess.DEVNULL)
+          subprocess.check_call([sys.executable, "tools/facet_ref.py", "--help"], stdout=subprocess.DEVNULL)
           d = tempfile.mkdtemp()
           try:
               bp = os.path.join(d, "bad.apk")
@@ -101,5 +106,5 @@ jobs:
         shell: bash
         run: |
           if command -v node >/dev/null 2>&1; then
-            node -e 'const m=require("./web/facet-load.js"); let ok1=false,ok2=false; try{m.extractGemb(new Uint8Array([0,97,115,109,1,0,0,0,0,128,128,128,128,16]).buffer);}catch(e){ok1=/LEB128 overflow/.test(e.message);} try{m.decodeGemb(new Uint8Array([71,69,77,66,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,109]));}catch(e){ok2=/Truncated GEMB hz/.test(e.message);} if(!ok1||!ok2) process.exit(1); console.log("WEB_LOADER_BOUNDS_OK");'
+            node -e 'const m=require("./web/facet-load.js"); let ok1=false,ok2=false,ok3=false; try{m.extractGemb(new Uint8Array([0,97,115,109,1,0,0,0,0,128,128,128,128,16]).buffer);}catch(e){ok1=/LEB128 overflow/.test(e.message);} try{m.decodeGemb(new Uint8Array([71,69,77,66,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,3,0,0,0,1,0,109]));}catch(e){ok2=/Truncated GEMB hz/.test(e.message);} try{m.decodeGemb(new Uint8Array([71,69,77,66,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,109]));}catch(e){ok3=/Bad GEMB bodyLen/.test(e.message);} if(!ok1||!ok2||!ok3) process.exit(1); console.log("WEB_LOADER_BOUNDS_OK");'
           fi

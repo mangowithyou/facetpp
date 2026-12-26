@@ -167,6 +167,7 @@ public:
     void ApplyBulletImpact(const FVector& HitPoint, const FVector& ShotDir, float Damage);
 
 protected:
+    bool bBroken = false;
     void Shatter(const FVector& HitPoint);
 }};
 """
@@ -184,6 +185,10 @@ ABreakableProp::ABreakableProp()
 
 void ABreakableProp::ApplyBulletImpact(const FVector& HitPoint, const FVector& ShotDir, float Damage)
 {{
+    if (bBroken || Damage <= 0.0f)
+    {{
+        return;
+    }}
     if (Mesh)
     {{
         Mesh->AddImpulseAtLocation(ShotDir.GetSafeNormal() * ImpulseScale * Damage, HitPoint);
@@ -197,6 +202,16 @@ void ABreakableProp::ApplyBulletImpact(const FVector& HitPoint, const FVector& S
 
 void ABreakableProp::Shatter(const FVector& HitPoint)
 {{
+    if (bBroken)
+    {{
+        return;
+    }}
+    bBroken = true;
+    if (Mesh)
+    {{
+        Mesh->SetSimulatePhysics(false);
+        Mesh->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+    }}
     // Spawn pooled debris meshes or trigger Niagara burst here.
     SetLifeSpan(0.05f);
 }}

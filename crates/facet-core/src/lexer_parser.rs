@@ -254,9 +254,13 @@ fn parse_atom(t: &str) -> Atom {
         return Atom::Int(v);
     }
     let is_nonfinite_lit = t.eq_ignore_ascii_case("nan")
+        || t.eq_ignore_ascii_case("+nan")
+        || t.eq_ignore_ascii_case("-nan")
         || t.eq_ignore_ascii_case("inf")
+        || t.eq_ignore_ascii_case("+inf")
         || t.eq_ignore_ascii_case("-inf")
         || t.eq_ignore_ascii_case("infinity")
+        || t.eq_ignore_ascii_case("+infinity")
         || t.eq_ignore_ascii_case("-infinity");
     if (t.contains('.') || t.contains('e') || t.contains('E') || is_nonfinite_lit)
         && !t.starts_with('e')
@@ -280,8 +284,11 @@ mod tests {
         assert_eq!(errs[0].err, "E_FORMAT");
         assert_eq!(errs[0].got, "comment");
 
-        let stmts = parse_source("f", "k 0 f -inf\nS 0 \"a\\rb\"\n").unwrap();
+        let stmts = parse_source("f", "k 0 f -inf\nk 1 f +inf\nk 2 f -nan\nk 3 f +infinity\nS 0 \"a\\rb\"\n").unwrap();
         assert!(matches!(stmts[0].args[2], Atom::Float(v) if v.is_infinite() && v.is_sign_negative()));
-        assert!(matches!(&stmts[1].args[1], Atom::Str(s) if s == "a\rb"));
+        assert!(matches!(stmts[1].args[2], Atom::Float(v) if v.is_infinite() && v.is_sign_positive()));
+        assert!(matches!(stmts[2].args[2], Atom::Float(v) if v.is_nan()));
+        assert!(matches!(stmts[3].args[2], Atom::Float(v) if v.is_infinite() && v.is_sign_positive()));
+        assert!(matches!(&stmts[4].args[1], Atom::Str(s) if s == "a\rb"));
     }
 }
