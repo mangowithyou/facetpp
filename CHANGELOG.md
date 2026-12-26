@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased (main)
+- **Panic-free IPC & auth hardening (`facet-ipc`):** replaced all runtime `.unwrap()`/`.expect()` panics with structured JSON errors and non-zero exits; fixed cap-token validation to compare the parsed `"cap"` field in constant time instead of substring matching; added 64-bit WebSocket text frame header support (`payload.len() > 65535`).
+- **Compiler & core hardening (`facetc`, `facet-core`, `facet-mcp`):** added `facetc fmt <file> --check` for CI verification, eliminated single-read duplication in `facetc outline`, checked both `runtime/facet_rt.h` and `runtime/gem_rt.h`, replaced all write `.expect()` and `.to_str().unwrap()` calls with JSON `E_IO` errors and `OsStr` args, made `codec.rs` byte decoding panic-free by construction, removed `.unwrap()` in `video.rs`, and escaped Blender output file paths safely with `py_quote`.
+- **Richer code lifting (`facet-lift`):** added Unreal Engine C++ (`.cpp`/`.h`/`.hpp`: `UCLASS`, `AActor`/`ACharacter`, `Tick`, `LineTraceSingleByChannel`, `AddImpulse`) and Rust Bevy/`wgpu` detection plus streaming (`WorldPartition`/`LOD`/`chunk`) emission and clean JSON I/O errors.
+- **Vision-integrated video sheets (`facet-video-sheet`):** added `--vision` flag to convert generated PNG contact sheets to temp P6 PPM (Pillow or `ffmpeg`) and attach `facet-vision` exposure/luma/contrast/NaN stats to `manifest.json`.
+- **Linux `hwmon` thermal fallback (`facet-clock-tune`):** reads `coretemp`, `k10temp`, `zenpower`, `cpu_thermal`, `acpitz`, and `amdgpu` when `thermal_zone*` lacks CPU package labels.
+- **Branding polish:** updated `examples/charging_clock.gpp` badge from `"GEM++"` to `"FACET++"`.
+
 ## v0.1.0 — 2026-12-26
 - **Initial public release of Facet++ (`https://github.com/mangowithyou/facetpp`)** — zero-dependency Rust core (`facetc`, `facet-vision`, `facet-lift`, `facet-ipc`, `facet-mcp`), universal AI skill (`facetpp`), LLM adapters, and cross-platform installer (`setup.py`, POSIX `install.sh`, Windows `install.ps1`).
 - **100% Legacy Gem++ Compatibility:** supports `.gpp` alongside `.fpp`, preserves `.gemb`/`.gwasm` binary formats & `"gempp.gemb"` WASM section, keeps `gem_rt.h` (forwarded by `facet_rt.h`), accepts `GEMPP_HOME` fallback, installs legacy `gemc`/`gem-*` CLI aliases, and dispatches legacy `gem_*` MCP tool calls automatically.

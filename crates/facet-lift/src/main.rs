@@ -37,8 +37,27 @@ fn detect_mode(ext: &str, src: &str) -> &'static str {
     if (low.contains("battery") || low.contains("charging")) && (low.contains("clock") || low.contains("gauge") || low.contains("hud")) {
         return "hud_gauge";
     }
-    if ext == "gd" || ext == "cs" || low.contains("_physics_process") || low.contains("monobehaviour") || low.contains("characterbody3d") || low.contains("move_and_slide") {
+    if ext == "gd"
+        || ext == "cs"
+        || low.contains("_physics_process")
+        || low.contains("monobehaviour")
+        || low.contains("characterbody3d")
+        || low.contains("move_and_slide")
+        || (matches!(ext, "cpp" | "h" | "hpp" | "cc")
+            && (low.contains("uclass(")
+                || low.contains("acharacter")
+                || low.contains("apawn")
+                || low.contains("uactorcomponent")
+                || low.contains("ustaticmeshcomponent")
+                || low.contains("linetracesinglebychannel")
+                || low.contains("super::tick")
+                || low.contains("virtual void tick")))
+        || (ext == "rs" && (low.contains("bevy") || low.contains("wgpu::")))
+    {
         return "game_script";
+    }
+    if ext == "wgsl" || (low.contains("@compute") && low.contains("@workgroup_size")) {
+        return "scene";
     }
     if ext == "py" && (low.contains("while ") || low.contains("range(")) && !low.contains("camera") && !low.contains("overlay") && !low.contains("vehicle") && !low.contains("bpy.") {
         return "python_compute";
@@ -71,13 +90,14 @@ fn lift_python_compute(src: &str, mod_id: &str) -> String {
     )
 }
 
-fn lift_game_script(src: &str, mod_id: &str, ext: &str) -> String {
+fn lift_game_script(src: &str, mod_id: &str, _ext: &str) -> String {
     let low = src.to_ascii_lowercase();
-    let has_ray = low.contains("ray") || low.contains("shoot") || low.contains("fire");
+    let has_ray = low.contains("ray") || low.contains("shoot") || low.contains("fire") || low.contains("linetrace");
     let has_enemy = low.contains("zombie") || low.contains("enemy") || low.contains("npc");
-    let has_audio = low.contains("audio") || low.contains("sfx") || low.contains("sound");
+    let has_audio = low.contains("audio") || low.contains("sfx") || low.contains("sound") || low.contains("usound");
+    let has_stream = low.contains("chunk") || low.contains("worldpartition") || low.contains("lod");
     let caps = 513u32 | if has_audio { 32 } else { 0 };
-    let hz = if ext == "gd" { 60 } else { 60 };
+    let hz = 60;
     let mut out = vec![
         format!("m {} 1 31", mod_id),
         format!("P {}", caps),
@@ -94,6 +114,10 @@ fn lift_game_script(src: &str, mod_id: &str, ext: &str) -> String {
         format!("ef 0 {} 42 {}", if has_enemy { 16 } else { 8 }, if has_enemy { 1 } else { 2 }),
         "gi 0 0 0".into(),
     ];
+    if has_stream {
+        out.push("gd 0 64 2 3 64".into());
+        out.push("gu 0.0 0.0 0.0".into());
+    }
     if has_audio {
         out.push("ga 0 2 440.0 0.2".into());
     }
@@ -261,7 +285,7 @@ fn estimate_bpe_tokens(s: &str) -> usize {
 fn main() {
     let args: Vec<String> = env::args().collect();
     if args.len() < 2 {
-        eprintln!("usage: facet-lift <input.js|py|gd|cs|cpp> [-o output.gpp] [--name id]");
+        eprintln!("usage: facet-lift <input.js|py|gd|cs|cpp|h|rs|wgsl> [-o output.fpp|.gpp] [--name id]");
         process::exit(2);
     }
     let inp = Path::new(&args[1]);
@@ -284,7 +308,10 @@ fn main() {
     }
     if let Some(out) = args.windows(2).find(|w| w[0] == "-o").map(|w| w[1].clone()) {
         if let Some(p) = Path::new(&out).parent() { let _ = fs::create_dir_all(p); }
-        fs::write(&out, &lifted).expect("write lifted gpp");
+        if let Err(e) = fs::write(&out, &lifted) {
+            eprintln!("{{\"ok\":false,\"err\":\"{}\"}}", e.to_string().replace('"', "\\\""));
+            process::exit(1);
+        }
     } else { print!("{}", lifted); }
 
     let in_tok = estimate_bpe_tokens(&src);
@@ -331,5 +358,20 @@ mod tests {
         assert_eq!(detect_mode("gd", src), "game_script");
         let gpp = lift_game_script(src, "fps_gd", "gd");
         assert!(compile_source("fps_gd", &gpp).is_ok());
+    }
+
+    #[test]
+    fn test_lift_unreal_cpp_compiles() {
+        let src = "UCLASS()\nclass ABreakable : public AActor {\n virtual void Tick(float DeltaTime) override { Super::Tick(DeltaTime); GetWorld()->LineTraceSingleByChannel(); Mesh->AddImpulse(FVector(0,0,100)); }\n};";
+        assert_eq!(detect_mode("cpp", src), "game_script");
+        let fpp = lift_game_script(src, "ue_prop", "cpp");
+        assert!(fpp.contains("gr 1 "));
+        assert!(compile_source("ue_prop", &fpp).is_ok());
+    }
+
+    #[test]
+    fn test_lift_rust_bevy_detects_game_script() {
+        let src = "use bevy::prelude::*;\nfn main() { App::new().run(); }\n";
+        assert_eq!(detect_mode("rs", src), "game_script");
     }
 }

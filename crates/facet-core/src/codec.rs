@@ -56,7 +56,9 @@ impl<'a> Reader<'a> {
         if self.pos + 4 > self.data.len() {
             return Err("EOF reading u32".into());
         }
-        let v = u32::from_le_bytes(self.data[self.pos..self.pos + 4].try_into().unwrap());
+        let d = self.data;
+        let p = self.pos;
+        let v = u32::from_le_bytes([d[p], d[p + 1], d[p + 2], d[p + 3]]);
         self.pos += 4;
         Ok(v)
     }
@@ -67,7 +69,11 @@ impl<'a> Reader<'a> {
         if self.pos + 8 > self.data.len() {
             return Err("EOF reading i64".into());
         }
-        let v = i64::from_le_bytes(self.data[self.pos..self.pos + 8].try_into().unwrap());
+        let d = self.data;
+        let p = self.pos;
+        let v = i64::from_le_bytes([
+            d[p], d[p + 1], d[p + 2], d[p + 3], d[p + 4], d[p + 5], d[p + 6], d[p + 7],
+        ]);
         self.pos += 8;
         Ok(v)
     }
@@ -78,7 +84,11 @@ impl<'a> Reader<'a> {
         if self.pos + 8 > self.data.len() {
             return Err("EOF reading f64".into());
         }
-        let v = f64::from_le_bytes(self.data[self.pos..self.pos + 8].try_into().unwrap());
+        let d = self.data;
+        let p = self.pos;
+        let v = f64::from_le_bytes([
+            d[p], d[p + 1], d[p + 2], d[p + 3], d[p + 4], d[p + 5], d[p + 6], d[p + 7],
+        ]);
         self.pos += 8;
         Ok(v)
     }
@@ -257,7 +267,8 @@ pub fn decode_gemb(data: &[u8]) -> Result<Program, String> {
     if &data[0..4] != MAGIC {
         return Err("Invalid GEMB magic".into());
     }
-    let stored_crc = u32::from_le_bytes(data[data.len() - 4..].try_into().unwrap());
+    let n = data.len();
+    let stored_crc = u32::from_le_bytes([data[n - 4], data[n - 3], data[n - 2], data[n - 1]]);
     let calc_crc = crc32_ieee(&data[..data.len() - 4]);
     if stored_crc != calc_crc {
         return Err(format!("CRC32 mismatch: got {:08x} want {:08x}", calc_crc, stored_crc));

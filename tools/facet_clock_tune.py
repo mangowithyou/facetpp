@@ -481,6 +481,24 @@ def read_live_clocks(topo: Topology) -> dict:
             temps[tt] = tc
             if any(k in tt.lower() for k in ("x86_pkg", "tcpu", "tctl", "k10temp")):
                 pkg_temp = max(pkg_temp or 0.0, tc)
+    # Fallback to hwmon (coretemp, k10temp, zenpower, amdgpu, cpu_thermal) when thermal_zone lacks CPU package label.
+    for hw in sorted(glob.glob("/sys/class/hwmon/hwmon*")):
+        hname = (_read_text(Path(hw, "name")) or "").lower()
+        if not any(k in hname for k in ("coretemp", "k10temp", "zenpower", "cpu_thermal", "acpitz", "amdgpu")):
+            continue
+        for tinp in sorted(glob.glob(f"{hw}/temp*_input")):
+            tv = _read_int(tinp)
+            if tv is None or not (0 < tv < 130_000):
+                continue
+            tc = round(tv / 1000.0, 1)
+            lbl_path = tinp.replace("_input", "_label")
+            lbl = _read_text(lbl_path) or os.path.basename(tinp).replace("_input", "")
+            temps[f"{hname}:{lbl}"] = tc
+            if pkg_temp is None and any(k in hname for k in ("coretemp", "k10temp", "zenpower", "cpu_thermal")):
+                if any(k in lbl.lower() for k in ("package", "tctl", "tdie", "temp1")):
+                    pkg_temp = max(pkg_temp or 0.0, tc)
+            elif any(k in hname for k in ("coretemp", "k10temp", "zenpower")) and any(k in lbl.lower() for k in ("package", "tctl", "tdie")):
+                pkg_temp = max(pkg_temp or 0.0, tc)
     return {"cpu": cpu, "gpu": gpu, "rapl": rapl, "temps_c": temps, "pkg_temp_c": pkg_temp}
 
 

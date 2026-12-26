@@ -12,9 +12,21 @@ use facet_core::vm::{make_procedural_mesh, run_headless};
 use facet_core::json_escape;
 use std::collections::BTreeMap;
 use std::env;
+use std::ffi::OsStr;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process;
+
+fn write_or_exit(path: &Path, data: &[u8]) {
+    if let Err(e) = fs::write(path, data) {
+        eprintln!(
+            "{{\"v\":1,\"ok\":false,\"err\":\"E_IO\",\"path\":\"{}\",\"got\":\"{}\"}}",
+            json_escape(&path.display().to_string()),
+            json_escape(&e.to_string())
+        );
+        process::exit(1);
+    }
+}
 
 fn canonical_fmt(src: &str) -> (String, usize, usize) {
     let mut out = Vec::new();
@@ -177,7 +189,7 @@ fn main() {
     }
     if args.len() < 3 {
         eprintln!(
-            "usage: facetc <check|build|run|inspect|patch|fmt|stats|test|export|render|disasm|doc> <file|dir> [-o dir|file] [--write] [--seed N] [--frames N] [--ppm file]"
+            "usage: facetc <check|build|run|inspect|outline|patch|fmt|stats|test|export|render|disasm|doc> <file|dir> [-o dir|file] [--write] [--check] [--seed N] [--frames N] [--ppm file]"
         );
         process::exit(2);
     }
@@ -268,18 +280,18 @@ fn main() {
             let p_vert = out_dir.join(format!("{}.vert", stem));
             let p_frag = out_dir.join(format!("{}.frag", stem));
 
-            fs::write(&p_gemb, &gemb).expect("write gemb");
-            fs::write(&p_gwasm, &gwasm).expect("write gwasm");
-            fs::write(&p_c, &c_src).expect("write c");
-            fs::write(&p_wgsl, &wgsl).expect("write wgsl");
-            fs::write(&p_vert, &vert).expect("write vert");
-            fs::write(&p_frag, &frag).expect("write frag");
+            write_or_exit(&p_gemb, &gemb);
+            write_or_exit(&p_gwasm, &gwasm);
+            write_or_exit(&p_c, c_src.as_bytes());
+            write_or_exit(&p_wgsl, wgsl.as_bytes());
+            write_or_exit(&p_vert, vert.as_bytes());
+            write_or_exit(&p_frag, frag.as_bytes());
 
-            // Also attempt native C11 compile when --native is requested or runtime/gem_rt.h exists
+            // Also attempt native C11 compile when runtime/facet_rt.h or runtime/gem_rt.h exists
             let mut native_bin = String::new();
-            let rt_dir = if Path::new("runtime/gem_rt.h").exists() {
+            let rt_dir = if Path::new("runtime/facet_rt.h").exists() || Path::new("runtime/gem_rt.h").exists() {
                 Some("runtime")
-            } else if Path::new("../runtime/gem_rt.h").exists() {
+            } else if Path::new("../runtime/facet_rt.h").exists() || Path::new("../runtime/gem_rt.h").exists() {
                 Some("../runtime")
             } else {
                 None
@@ -287,16 +299,17 @@ fn main() {
             if let Some(rtd) = rt_dir {
                 let p_bin = out_dir.join(if cfg!(windows) { format!("{}.exe", stem) } else { stem.to_string() });
                 let cc_bin = env::var("CC").unwrap_or_else(|_| "cc".to_string());
+                let inc_flag = format!("-I{}", rtd);
                 let mut cmd = process::Command::new(&cc_bin);
                 cmd.args([
-                    "-O3",
-                    "-std=c11",
-                    "-Wall",
-                    "-Wextra",
-                    &format!("-I{}", rtd),
-                    p_c.to_str().unwrap(),
-                    "-o",
-                    p_bin.to_str().unwrap(),
+                    OsStr::new("-O3"),
+                    OsStr::new("-std=c11"),
+                    OsStr::new("-Wall"),
+                    OsStr::new("-Wextra"),
+                    OsStr::new(&inc_flag),
+                    p_c.as_os_str(),
+                    OsStr::new("-o"),
+                    p_bin.as_os_str(),
                 ]);
                 if !cfg!(windows) {
                     cmd.arg("-lm");
@@ -367,11 +380,12 @@ fn main() {
                         process::exit(1);
                     };
                     let p_svg = out_dir.join(format!("{}.svg", stem));
-                    fs::write(&p_svg, svg).expect("write svg");
+                    write_or_exit(&p_svg, svg.as_bytes());
                     let p_png = out_dir.join(format!("{}.png", stem));
+                    let out_arg = format!("--export-filename={}", p_png.display());
                     let mut png_ok = false;
                     if let Ok(st) = process::Command::new("inkscape")
-                        .args([p_svg.to_str().unwrap(), "--export-type=png", &format!("--export-filename={}", p_png.display())])
+                        .args([p_svg.as_os_str(), OsStr::new("--export-type=png"), OsStr::new(&out_arg)])
                         .status()
                     {
                         png_ok = st.success();
@@ -391,35 +405,35 @@ fn main() {
                     let rep = analyze_mesh(&mesh, None);
                     let p_obj = out_dir.join(format!("{}.obj", stem));
                     let p_gltf = out_dir.join(format!("{}.gltf", stem));
-                    fs::write(&p_obj, mesh_to_obj(&mesh)).expect("write obj");
-                    fs::write(&p_gltf, mesh_to_gltf(&mesh, stem)).expect("write gltf");
+                    write_or_exit(&p_obj, mesh_to_obj(&mesh).as_bytes());
+                    write_or_exit(&p_gltf, mesh_to_gltf(&mesh, stem).as_bytes());
                     let mut extra = String::new();
                     match fmt.as_str() {
                         "blender" => {
                             let bp = out_dir.join(format!("{}_blender.py", stem));
                             let abs_gltf = fs::canonicalize(&p_gltf).unwrap_or_else(|_| p_gltf.clone());
                             let abs_out = fs::canonicalize(&out_dir).unwrap_or_else(|_| out_dir.clone());
-                            fs::write(&bp, emit_blender_script(&abs_gltf.display().to_string(), &abs_out.display().to_string(), stem)).expect("write bpy");
+                            write_or_exit(&bp, emit_blender_script(&abs_gltf.display().to_string(), &abs_out.display().to_string(), stem).as_bytes());
                             extra = bp.display().to_string();
                         }
                         "godot" => {
                             let gd = out_dir.join(format!("{}_godot", stem));
                             let _ = fs::create_dir_all(&gd);
                             let (proj, tscn, script) = emit_godot_files(stem);
-                            fs::write(gd.join("project.godot"), proj).expect("write godot");
-                            fs::write(gd.join("main.tscn"), tscn).expect("write tscn");
-                            fs::write(gd.join("main.gd"), script).expect("write gd");
+                            write_or_exit(&gd.join("project.godot"), proj.as_bytes());
+                            write_or_exit(&gd.join("main.tscn"), tscn.as_bytes());
+                            write_or_exit(&gd.join("main.gd"), script.as_bytes());
                             let _ = fs::copy(&p_gltf, gd.join(format!("{}.gltf", stem)));
                             extra = gd.display().to_string();
                         }
                         "unity" => {
                             let up = out_dir.join(format!("{}Controller.cs", stem));
-                            fs::write(&up, emit_unity_script(stem, &format!("{}.gltf", stem))).expect("write cs");
+                            write_or_exit(&up, emit_unity_script(stem, &format!("{}.gltf", stem)).as_bytes());
                             extra = up.display().to_string();
                         }
                         "unreal" => {
                             let ue = out_dir.join(format!("{}_unreal.py", stem));
-                            fs::write(&ue, emit_unreal_script(stem, &p_gltf.display().to_string())).expect("write ue py");
+                            write_or_exit(&ue, emit_unreal_script(stem, &p_gltf.display().to_string()).as_bytes());
                             extra = ue.display().to_string();
                         }
                         _ => {}
@@ -468,37 +482,71 @@ fn main() {
             };
             let (formatted, stripped, ws_fixed) = canonical_fmt(&src);
             let valid = compile_source(&file.display().to_string(), &formatted).is_ok();
+            let check_only = rest.iter().any(|a| a == "--check");
             let write_in_place = rest.iter().any(|a| a == "--write");
             let out_opt = opt_val(rest, "-o");
-            if write_in_place {
-                fs::write(file, &formatted).expect("write formatted");
-            } else if let Some(out) = &out_opt {
-                if let Some(p) = Path::new(out).parent() { let _ = fs::create_dir_all(p); }
-                fs::write(out, &formatted).expect("write formatted");
-            } else {
-                print!("{}", formatted);
-            }
-            if write_in_place || out_opt.is_some() {
+            if check_only {
+                let is_canonical = formatted == src;
                 println!(
-                    "{{\"v\":1,\"ok\":{},\"valid\":{},\"stripped_comments\":{},\"ws_fixed\":{},\"bytes\":{}}}",
-                    valid, valid, stripped, ws_fixed, formatted.len()
+                    "{{\"v\":1,\"ok\":{},\"valid\":{},\"formatted\":{},\"stripped_comments\":{},\"ws_fixed\":{},\"bytes\":{}}}",
+                    valid && is_canonical,
+                    valid,
+                    is_canonical,
+                    stripped,
+                    ws_fixed,
+                    formatted.len()
                 );
-            }
-            if !valid {
-                process::exit(1);
+                if !valid || !is_canonical {
+                    process::exit(1);
+                }
+            } else {
+                if write_in_place {
+                    write_or_exit(file, formatted.as_bytes());
+                } else if let Some(out) = &out_opt {
+                    let op = Path::new(out);
+                    if let Some(p) = op.parent() { let _ = fs::create_dir_all(p); }
+                    write_or_exit(op, formatted.as_bytes());
+                } else {
+                    print!("{}", formatted);
+                }
+                if write_in_place || out_opt.is_some() {
+                    println!(
+                        "{{\"v\":1,\"ok\":{},\"valid\":{},\"stripped_comments\":{},\"ws_fixed\":{},\"bytes\":{}}}",
+                        valid, valid, stripped, ws_fixed, formatted.len()
+                    );
+                }
+                if !valid {
+                    process::exit(1);
+                }
             }
         }
         "outline" => {
-            let src = match fs::read_to_string(file) {
-                Ok(s) => s,
-                Err(e) => {
-                    eprintln!("{{\"v\":1,\"ok\":false,\"err\":\"E_IO\",\"got\":\"{}\"}}", e);
-                    process::exit(1);
-                }
-            };
-            let prog = match load_program(file) {
-                Ok(p) => p,
-                Err(c) => process::exit(c),
+            let ext = file.extension().and_then(|e| e.to_str()).unwrap_or("");
+            let (prog, est_toks) = if ext == "gemb" || ext == "gwasm" {
+                let p = match load_program(file) {
+                    Ok(p) => p,
+                    Err(c) => process::exit(c),
+                };
+                (p, 0usize)
+            } else {
+                let src = match fs::read_to_string(file) {
+                    Ok(s) => s,
+                    Err(e) => {
+                        eprintln!("{{\"v\":1,\"ok\":false,\"err\":\"E_IO\",\"got\":\"{}\"}}", json_escape(&e.to_string()));
+                        process::exit(1);
+                    }
+                };
+                let toks = estimate_tokens(&src);
+                let p = match compile_source(&file.display().to_string(), &src) {
+                    Ok(p) => p,
+                    Err(diags) => {
+                        for d in diags {
+                            eprintln!("{}", d.to_json());
+                        }
+                        process::exit(1);
+                    }
+                };
+                (p, toks)
             };
             let mut used_arenas: std::collections::HashSet<u32> = prog.meshes.iter().map(|m| m.arena_id).collect();
             for t in &prog.ecs_tables {
@@ -546,7 +594,7 @@ fn main() {
                 "{{\"v\":1,\"ok\":true,\"module\":\"{}\",\"caps\":{},\"est_tokens\":{},\"stmts\":{},\"has_2d_canvas\":{},\"has_video_anim\":{},\"arenas\":[{}],\"meshes\":[{}],\"shaders\":[{}],\"unused_arenas\":[{}],\"unused_shaders\":[{}]}}",
                 prog.header.id,
                 prog.caps,
-                estimate_tokens(&src),
+                est_toks,
                 prog.stmts.len(),
                 has_2d,
                 has_video,

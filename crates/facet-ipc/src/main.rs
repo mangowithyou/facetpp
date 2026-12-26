@@ -26,7 +26,8 @@ fn sha1(data: &[u8]) -> [u8; 20] {
     for chunk in msg.chunks_exact(64) {
         let mut w = [0u32; 80];
         for i in 0..16 {
-            w[i] = u32::from_be_bytes(chunk[i * 4..i * 4 + 4].try_into().unwrap());
+            let b = i * 4;
+            w[i] = u32::from_be_bytes([chunk[b], chunk[b + 1], chunk[b + 2], chunk[b + 3]]);
         }
         for i in 16..80 {
             w[i] = (w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]).rotate_left(1);
@@ -82,21 +83,45 @@ fn ws_send_text(stream: &mut TcpStream, text: &str) -> std::io::Result<()> {
     let mut hdr = vec![0x81u8]; // FIN + text frame
     if payload.len() < 126 {
         hdr.push(payload.len() as u8);
-    } else {
+    } else if payload.len() <= u16::MAX as usize {
         hdr.push(126);
         hdr.extend_from_slice(&(payload.len() as u16).to_be_bytes());
+    } else {
+        hdr.push(127);
+        hdr.extend_from_slice(&(payload.len() as u64).to_be_bytes());
     }
     stream.write_all(&hdr)?;
     stream.write_all(payload)?;
     stream.flush()
 }
 
+fn ct_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (&x, &y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+fn json_err(code: &str, msg: &str) {
+    let esc: String = msg
+        .chars()
+        .flat_map(|c| match c {
+            '"' => vec!['\\', '"'],
+            '\\' => vec!['\\', '\\'],
+            '\n' => vec!['\\', 'n'],
+            '\r' => vec!['\\', 'r'],
+            _ => vec![c],
+        })
+        .collect();
+    eprintln!("{{\"ok\":false,\"err\":\"{}\",\"msg\":\"{}\"}}", code, esc);
+}
+
 /// Validates capability token and handles one JSON-line cursor steering frame.
 fn process_cursor_msg(line: &str, expected_cap: &str) -> String {
-    let authorized = line.contains(expected_cap);
-    if !authorized {
-        return "{\"ok\":false,\"err\":\"E_CAP_DENIED\"}".into();
-    }
     let get_field = |key: &str| -> Option<String> {
         let pat = format!("\"{}\":", key);
         let idx = line.find(&pat)? + pat.len();
@@ -111,6 +136,12 @@ fn process_cursor_msg(line: &str, expected_cap: &str) -> String {
             Some(rest[..end].to_string())
         }
     };
+    let authorized = get_field("cap")
+        .map(|tok| ct_eq(tok.as_bytes(), expected_cap.as_bytes()))
+        .unwrap_or(false);
+    if !authorized {
+        return "{\"ok\":false,\"err\":\"E_CAP_DENIED\"}".into();
+    }
     let seq = get_field("seq").unwrap_or_else(|| "0".into());
     let x = get_field("x").unwrap_or_else(|| "0.5".into());
     let y = get_field("y").unwrap_or_else(|| "0.5".into());
@@ -123,9 +154,9 @@ fn process_cursor_msg(line: &str, expected_cap: &str) -> String {
 }
 
 #[cfg(unix)]
-fn run_unix_server(sock_path: &str, cap: String, max_msgs: usize) {
+fn run_unix_server(sock_path: &str, cap: String, max_msgs: usize) -> Result<(), String> {
     let _ = std::fs::remove_file(sock_path);
-    let listener = UnixListener::bind(sock_path).expect("bind unix socket");
+    let listener = UnixListener::bind(sock_path).map_err(|e| format!("bind unix socket: {}", e))?;
     println!("{{\"ok\":true,\"mode\":\"unix_server\",\"sock\":\"{}\"}}", sock_path);
     let mut handled = 0usize;
     for conn in listener.incoming() {
@@ -133,7 +164,11 @@ fn run_unix_server(sock_path: &str, cap: String, max_msgs: usize) {
             Ok(s) => s,
             Err(_) => continue,
         };
-        let mut reader = BufReader::new(stream.try_clone().expect("clone"));
+        let cloned = match stream.try_clone() {
+            Ok(c) => c,
+            Err(_) => continue,
+        };
+        let mut reader = BufReader::new(cloned);
         let mut writer = stream;
         let mut line = String::new();
         while reader.read_line(&mut line).unwrap_or(0) > 0 {
@@ -145,30 +180,29 @@ fn run_unix_server(sock_path: &str, cap: String, max_msgs: usize) {
                 handled += 1;
                 if max_msgs > 0 && handled >= max_msgs {
                     let _ = std::fs::remove_file(sock_path);
-                    return;
+                    return Ok(());
                 }
             }
             line.clear();
         }
     }
+    Ok(())
 }
 
 #[cfg(unix)]
-fn run_unix_driver(sock_path: &str, cap: &str, frames: usize) {
-    let mut stream = UnixStream::connect(sock_path).expect("connect unix socket");
-    let mut reader = BufReader::new(stream.try_clone().expect("clone"));
+fn run_unix_driver(sock_path: &str, cap: &str, frames: usize) -> Result<(), String> {
+    let mut stream = UnixStream::connect(sock_path).map_err(|e| format!("connect unix socket: {}", e))?;
+    let mut reader = BufReader::new(stream.try_clone().map_err(|e| format!("clone socket: {}", e))?);
     let states = ["idle", "thinking", "pointing", "click"];
     let mut rtts_us = Vec::with_capacity(frames);
     let mut acks = 0usize;
 
     // 1 negative auth check first
-    let t_neg = Instant::now();
     let _ = writeln!(stream, "{{\"cap\":\"bad-token\",\"seq\":0,\"x\":0,\"y\":0,\"state\":\"idle\"}}");
     let _ = stream.flush();
     let mut resp = String::new();
     let _ = reader.read_line(&mut resp);
     let auth_rejected = resp.contains("E_CAP_DENIED");
-    let _ = t_neg;
 
     for i in 1..=frames {
         let t = i as f32 / frames.max(1) as f32;
@@ -183,17 +217,17 @@ fn run_unix_driver(sock_path: &str, cap: &str, frames: usize) {
             cap, i, x, y, glow, st, pulse
         );
         let t0 = Instant::now();
-        writeln!(stream, "{}", msg).expect("write");
-        stream.flush().expect("flush");
+        writeln!(stream, "{}", msg).map_err(|e| format!("write frame: {}", e))?;
+        stream.flush().map_err(|e| format!("flush frame: {}", e))?;
         resp.clear();
-        let n = reader.read_line(&mut resp).expect("read");
+        let n = reader.read_line(&mut resp).map_err(|e| format!("read ack: {}", e))?;
         if n > 0 && resp.contains("\"ok\":true") {
             acks += 1;
         }
         rtts_us.push(t0.elapsed().as_secs_f64() * 1_000_000.0);
     }
 
-    rtts_us.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    rtts_us.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
     let avg_us = rtts_us.iter().sum::<f64>() / rtts_us.len().max(1) as f64;
     let p99_us = rtts_us
         .get(((rtts_us.len() as f64 * 0.99) as usize).min(rtts_us.len().saturating_sub(1)))
@@ -203,11 +237,12 @@ fn run_unix_driver(sock_path: &str, cap: &str, frames: usize) {
         "{{\"ok\":true,\"mode\":\"unix_loopback\",\"frames\":{},\"acks\":{},\"auth_rejected\":{},\"rtt_avg_us\":{:.1},\"rtt_p99_us\":{:.1}}}",
         frames, acks, auth_rejected, avg_us, p99_us
     );
+    Ok(())
 }
 
-fn run_tcp_server(addr: &str, cap: String, max_msgs: usize) {
-    let listener = TcpListener::bind(addr).expect("bind tcp loopback");
-    let local = listener.local_addr().expect("local_addr");
+fn run_tcp_server(addr: &str, cap: String, max_msgs: usize) -> Result<(), String> {
+    let listener = TcpListener::bind(addr).map_err(|e| format!("bind tcp loopback: {}", e))?;
+    let local = listener.local_addr().map_err(|e| format!("local_addr: {}", e))?;
     println!("{{\"ok\":true,\"mode\":\"tcp_server\",\"addr\":\"{}\"}}", local);
     let mut handled = 0usize;
     for conn in listener.incoming() {
@@ -216,7 +251,11 @@ fn run_tcp_server(addr: &str, cap: String, max_msgs: usize) {
             Err(_) => continue,
         };
         let _ = stream.set_nodelay(true);
-        let mut reader = BufReader::new(stream.try_clone().expect("clone"));
+        let cloned = match stream.try_clone() {
+            Ok(c) => c,
+            Err(_) => continue,
+        };
+        let mut reader = BufReader::new(cloned);
         let mut writer = stream;
         let mut line = String::new();
         while reader.read_line(&mut line).unwrap_or(0) > 0 {
@@ -227,18 +266,19 @@ fn run_tcp_server(addr: &str, cap: String, max_msgs: usize) {
                 let _ = writer.flush();
                 handled += 1;
                 if max_msgs > 0 && handled >= max_msgs {
-                    return;
+                    return Ok(());
                 }
             }
             line.clear();
         }
     }
+    Ok(())
 }
 
-fn run_tcp_driver(addr: &str, cap: &str, frames: usize) {
-    let mut stream = TcpStream::connect(addr).expect("connect tcp loopback");
+fn run_tcp_driver(addr: &str, cap: &str, frames: usize) -> Result<(), String> {
+    let mut stream = TcpStream::connect(addr).map_err(|e| format!("connect tcp loopback: {}", e))?;
     let _ = stream.set_nodelay(true);
-    let mut reader = BufReader::new(stream.try_clone().expect("clone"));
+    let mut reader = BufReader::new(stream.try_clone().map_err(|e| format!("clone tcp: {}", e))?);
     let states = ["idle", "thinking", "pointing", "click"];
     let mut rtts_us = Vec::with_capacity(frames);
     let mut acks = 0usize;
@@ -256,10 +296,10 @@ fn run_tcp_driver(addr: &str, cap: &str, frames: usize) {
             0.75 + 0.35 * (ang * 3.0).sin().abs(), states[i % states.len()], if i % 8 == 0 { 1 } else { 0 }
         );
         let t0 = Instant::now();
-        writeln!(stream, "{}", msg).expect("write");
-        stream.flush().expect("flush");
+        writeln!(stream, "{}", msg).map_err(|e| format!("write frame: {}", e))?;
+        stream.flush().map_err(|e| format!("flush frame: {}", e))?;
         resp.clear();
-        if reader.read_line(&mut resp).expect("read") > 0 && resp.contains("\"ok\":true") {
+        if reader.read_line(&mut resp).map_err(|e| format!("read ack: {}", e))? > 0 && resp.contains("\"ok\":true") {
             acks += 1;
         }
         rtts_us.push(t0.elapsed().as_secs_f64() * 1_000_000.0);
@@ -271,14 +311,15 @@ fn run_tcp_driver(addr: &str, cap: &str, frames: usize) {
         "{{\"ok\":true,\"mode\":\"tcp_loopback\",\"frames\":{},\"acks\":{},\"auth_rejected\":{},\"rtt_avg_us\":{:.1},\"rtt_p99_us\":{:.1}}}",
         frames, acks, auth_rejected, avg_us, p99_us
     );
+    Ok(())
 }
 
 fn default_sock_path() -> String {
     env::temp_dir().join("facetpp_cursor.sock").display().to_string()
 }
 
-fn run_ws_server(addr: &str) {
-    let listener = TcpListener::bind(addr).expect("bind ws tcp");
+fn run_ws_server(addr: &str) -> Result<(), String> {
+    let listener = TcpListener::bind(addr).map_err(|e| format!("bind ws tcp: {}", e))?;
     println!("{{\"ok\":true,\"mode\":\"ws_server\",\"url\":\"ws://{}/\"}}", addr);
     for conn in listener.incoming() {
         let mut stream = match conn {
@@ -330,6 +371,7 @@ fn run_ws_server(addr: &str) {
             }
         });
     }
+    Ok(())
 }
 
 fn main() {
@@ -346,7 +388,7 @@ fn main() {
         .map(|w| w[1].clone())
         .unwrap_or_else(|| DEFAULT_CAP_TOKEN.to_string());
 
-    match args[1].as_str() {
+    let res: Result<(), String> = match args[1].as_str() {
         "serve" => {
             let def_sock = default_sock_path();
             let sock = args.get(2).map(|s| s.as_str()).unwrap_or(&def_sock);
@@ -356,9 +398,9 @@ fn main() {
                 .and_then(|w| w[1].parse().ok())
                 .unwrap_or(0);
             #[cfg(unix)]
-            run_unix_server(sock, cap, max_msgs);
+            { run_unix_server(sock, cap, max_msgs) }
             #[cfg(not(unix))]
-            run_tcp_server(if sock.contains(':') { sock } else { "127.0.0.1:8786" }, cap, max_msgs);
+            { run_tcp_server(if sock.contains(':') { sock } else { "127.0.0.1:8786" }, cap, max_msgs) }
         }
         "drive" => {
             let def_sock = default_sock_path();
@@ -369,9 +411,9 @@ fn main() {
                 .and_then(|w| w[1].parse().ok())
                 .unwrap_or(64);
             #[cfg(unix)]
-            run_unix_driver(sock, &cap, frames);
+            { run_unix_driver(sock, &cap, frames) }
             #[cfg(not(unix))]
-            run_tcp_driver(if sock.contains(':') { sock } else { "127.0.0.1:8786" }, &cap, frames);
+            { run_tcp_driver(if sock.contains(':') { sock } else { "127.0.0.1:8786" }, &cap, frames) }
         }
         "loopback" => {
             let frames = args
@@ -387,30 +429,35 @@ fn main() {
                     .to_string();
                 let sock_srv = sock.clone();
                 let cap_srv = cap.clone();
-                let h = thread::spawn(move || {
-                    run_unix_server(&sock_srv, cap_srv, frames + 1);
-                });
+                let h = thread::spawn(move || run_unix_server(&sock_srv, cap_srv, frames + 1));
                 for _ in 0..50 {
                     if std::path::Path::new(&sock).exists() {
                         break;
                     }
                     thread::sleep(Duration::from_millis(10));
                 }
-                run_unix_driver(&sock, &cap, frames);
+                let r = run_unix_driver(&sock, &cap, frames);
                 let _ = h.join();
                 let _ = std::fs::remove_file(&sock);
+                r
             }
             #[cfg(not(unix))]
             {
-                let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
-                let addr = listener.local_addr().expect("local_addr").to_string();
-                drop(listener);
-                let addr_srv = addr.clone();
-                let cap_srv = cap.clone();
-                let h = thread::spawn(move || run_tcp_server(&addr_srv, cap_srv, frames + 1));
-                thread::sleep(Duration::from_millis(30));
-                run_tcp_driver(&addr, &cap, frames);
-                let _ = h.join();
+                let addr_res = TcpListener::bind("127.0.0.1:0")
+                    .and_then(|l| l.local_addr().map(|a| a.to_string()))
+                    .map_err(|e| format!("bind loopback: {}", e));
+                match addr_res {
+                    Ok(addr) => {
+                        let addr_srv = addr.clone();
+                        let cap_srv = cap.clone();
+                        let h = thread::spawn(move || run_tcp_server(&addr_srv, cap_srv, frames + 1));
+                        thread::sleep(Duration::from_millis(30));
+                        let r = run_tcp_driver(&addr, &cap, frames);
+                        let _ = h.join();
+                        r
+                    }
+                    Err(e) => Err(e),
+                }
             }
         }
         "tcp-loopback" => {
@@ -419,24 +466,34 @@ fn main() {
                 .find(|w| w[0] == "--frames")
                 .and_then(|w| w[1].parse().ok())
                 .unwrap_or(64);
-            let listener = TcpListener::bind("127.0.0.1:0").expect("bind loopback");
-            let addr = listener.local_addr().expect("local_addr").to_string();
-            drop(listener);
-            let addr_srv = addr.clone();
-            let cap_srv = cap.clone();
-            let h = thread::spawn(move || run_tcp_server(&addr_srv, cap_srv, frames + 1));
-            thread::sleep(Duration::from_millis(30));
-            run_tcp_driver(&addr, &cap, frames);
-            let _ = h.join();
+            let addr_res = TcpListener::bind("127.0.0.1:0")
+                .and_then(|l| l.local_addr().map(|a| a.to_string()))
+                .map_err(|e| format!("bind loopback: {}", e));
+            match addr_res {
+                Ok(addr) => {
+                    let addr_srv = addr.clone();
+                    let cap_srv = cap.clone();
+                    let h = thread::spawn(move || run_tcp_server(&addr_srv, cap_srv, frames + 1));
+                    thread::sleep(Duration::from_millis(30));
+                    let r = run_tcp_driver(&addr, &cap, frames);
+                    let _ = h.join();
+                    r
+                }
+                Err(e) => Err(e),
+            }
         }
         "ws-serve" => {
             let addr = args.get(2).map(|s| s.as_str()).unwrap_or("127.0.0.1:8787");
-            run_ws_server(addr);
+            run_ws_server(addr)
         }
         other => {
-            eprintln!("unknown subcommand {}", other);
+            json_err("E_ARG", &format!("unknown subcommand {}", other));
             process::exit(2);
         }
+    };
+    if let Err(e) = res {
+        json_err("E_IPC", &e);
+        process::exit(1);
     }
 }
 
@@ -455,5 +512,13 @@ mod tests {
     fn test_ws_accept_key_rfc6455_vector() {
         let key = "dGhlIHNhbXBsZSBub25jZQ==258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
         assert_eq!(b64_encode(&sha1(key.as_bytes())), "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=");
+    }
+
+    #[test]
+    fn test_cap_auth_rejects_embedded_token_outside_cap_field() {
+        let spoof = format!("{{\"cap\":\"bad\",\"state\":\"{}\",\"seq\":1}}", DEFAULT_CAP_TOKEN);
+        assert!(process_cursor_msg(&spoof, DEFAULT_CAP_TOKEN).contains("E_CAP_DENIED"));
+        let valid = format!("{{\"cap\":\"{}\",\"state\":\"idle\",\"seq\":7}}", DEFAULT_CAP_TOKEN);
+        assert!(process_cursor_msg(&valid, DEFAULT_CAP_TOKEN).contains("\"ack\":7"));
     }
 }

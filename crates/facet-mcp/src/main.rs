@@ -301,8 +301,9 @@ fn handle_tool_call(name: &str, args: &JVal) -> (bool, String) {
             if let Err(e) = fs::write(&p_svg, svg) {
                 return (true, format!("{{\"ok\":false,\"err\":\"{}\"}}", json_escape(&e.to_string())));
             }
+            let out_arg = format!("--export-filename={}", p_png.display());
             let png_ok = Command::new("inkscape")
-                .args([p_svg.to_str().unwrap(), "--export-type=png", &format!("--export-filename={}", p_png.display())])
+                .args([p_svg.as_os_str(), std::ffi::OsStr::new("--export-type=png"), std::ffi::OsStr::new(&out_arg)])
                 .status()
                 .map(|s| s.success())
                 .unwrap_or(false);

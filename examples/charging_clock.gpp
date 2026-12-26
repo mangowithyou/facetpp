@@ -13,7 +13,7 @@ tx 320 176 66 f5f6fa middle 1
 tx 320 232 24 2ed573 middle 3
 tx 320 340 13 6e7789 middle 2
 rc 28 24 128 32 16 101824 28384e 1.2
-tx 92 40 12 38bdf8 middle "GEM++"
+tx 92 40 12 38bdf8 middle "FACET++"
 rc 484 24 128 32 16 0f261d 2ed573 1.2
 tx 548 40 12 2ed573 middle "AC FULL"
 sv 0

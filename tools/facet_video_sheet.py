@@ -25,6 +25,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+from typing import Optional
+
 IMG_EXTS = (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".ppm")
 
 
@@ -125,8 +127,79 @@ def _build_sheets_ffmpeg(frames: list[tuple[Path, float]], out_dir: Path, cols: 
     return sorted(str(p) for p in out_dir.glob("sheet_*.png"))
 
 
-def _build_manifest(src: str, fps: float, duration_s: float | None, frame_count: int, sheets: list[str], cols: int, rows: int, mode: str) -> dict:
-    return {
+def _find_vision_bin() -> Optional[str]:
+    for name in ("facet-vision", "gem-vision"):
+        p = shutil.which(name)
+        if p:
+            return p
+        local = Path(__file__).resolve().parent.parent / "bin" / name
+        if local.exists():
+            return str(local)
+        rel = Path(__file__).resolve().parent.parent / "target" / "release" / name
+        if rel.exists():
+            return str(rel)
+    return None
+
+
+def _png_to_ppm(png_path: str, ppm_path: Path) -> bool:
+    try:
+        from PIL import Image
+        im = Image.open(png_path).convert("RGB")
+        w, h = im.size
+        with open(ppm_path, "wb") as f:
+            f.write(f"P6\n{w} {h}\n255\n".encode("ascii"))
+            f.write(im.tobytes())
+        return True
+    except Exception:
+        pass
+    if shutil.which("ffmpeg"):
+        r = subprocess.run(
+            ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", png_path, "-f", "image2", str(ppm_path)],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=20,
+        )
+        return r.returncode == 0 and ppm_path.exists()
+    return False
+
+
+def _run_vision_on_sheets(sheets: list[str]) -> list[dict]:
+    vbin = _find_vision_bin()
+    if not vbin:
+        return [{"ok": False, "err": "facet-vision binary not found on PATH or local build"}]
+    results: list[dict] = []
+    with tempfile.TemporaryDirectory() as td:
+        for i, sp in enumerate(sheets):
+            try:
+                target = sp
+                if not sp.lower().endswith(".ppm"):
+                    ppm = Path(td) / f"sheet_{i:03d}.ppm"
+                    if not _png_to_ppm(sp, ppm):
+                        results.append({"ok": False, "sheet": sp, "err": "failed to convert sheet PNG to PPM (need Pillow or ffmpeg)"})
+                        continue
+                    target = str(ppm)
+                r = subprocess.run([vbin, "image", target], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=30)
+                if r.returncode == 0 and r.stdout.strip():
+                    data = json.loads(r.stdout.strip().splitlines()[-1])
+                    data["sheet"] = sp
+                    results.append(data)
+                else:
+                    results.append({"ok": False, "sheet": sp, "err": (r.stderr or r.stdout).strip()[:200]})
+            except Exception as e:
+                results.append({"ok": False, "sheet": sp, "err": str(e)[:200]})
+    return results
+
+
+def _build_manifest(
+    src: str,
+    fps: float,
+    duration_s: float | None,
+    frame_count: int,
+    sheets: list[str],
+    cols: int,
+    rows: int,
+    mode: str,
+    vision: list[dict] | None = None,
+) -> dict:
+    man = {
         "ok": True,
         "source": src,
         "fps": fps,
@@ -138,6 +211,9 @@ def _build_manifest(src: str, fps: float, duration_s: float | None, frame_count:
         "sheets": sheets,
         "note": "Use 3-5 FPS contact sheets for image-only AI inspection; skip only if the AI supports native video input directly.",
     }
+    if vision is not None:
+        man["vision"] = vision
+    return man
 
 
 def main() -> int:
@@ -152,6 +228,7 @@ def main() -> int:
     ap.add_argument("--tile-w", type=int, default=320)
     ap.add_argument("--start", type=float, default=0.0)
     ap.add_argument("--duration", type=float, default=None)
+    ap.add_argument("--vision", action="store_true", help="Run facet-vision image stats (luma/contrast/NaN) on each generated sheet")
     args = ap.parse_args()
 
     fps = args.fps if args.allow_any_fps else max(3.0, min(5.0, args.fps))
@@ -184,7 +261,8 @@ def main() -> int:
                     raise RuntimeError("Install Pillow (pip install pillow) or ffmpeg to compose contact sheets.")
                 sheets = _build_sheets_ffmpeg(frames, out_dir, max(1, args.cols), max(1, args.rows), max(64, args.tile_w))
                 mode = "ffmpeg_tile"
-        man = _build_manifest(str(src_p), fps, dur, len(frames), sheets, max(1, args.cols), max(1, args.rows), mode)
+        vision = _run_vision_on_sheets(sheets) if args.vision else None
+        man = _build_manifest(str(src_p), fps, dur, len(frames), sheets, max(1, args.cols), max(1, args.rows), mode, vision=vision)
         (out_dir / "manifest.json").write_text(json.dumps(man, indent=2) + "\n", encoding="utf-8")
         print(json.dumps(man, indent=2))
         return 0
