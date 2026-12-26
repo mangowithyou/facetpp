@@ -3,9 +3,9 @@
 ## Supported Conversion Modes (Auto-Detected by Extension & Content)
 1. **Python Compute Scripts (`*.py`) → Native C11 `-O3` Facet++**
    - Detects loop/bitwise/accumulator scripts (e.g., Collatz, hash-mix, range sums) and emits real runnable `.gpp` functions (`D`, `lp`/`nl`, `wl`/`nw`, `B`/`L`/`J`, `add`/`sub`/`mul`/`ban`/`bor`/`xor`/`shl`/`shr`, `R`).
-   - Compile natively: `facetc build out.gpp -o build` → ~2 MB RSS, ~30–200× faster than CPython!
-2. **Game Scripts (`*.gd`, `*.cs`, `*.cpp`) → Canonical SoA ECS Facet++**
-   - Maps `_physics_process`, `Update()`, `CharacterBody3D`, `move_and_slide`, raycasts, enemy pools, and audio cues into `E` SoA tables + `et` fixed timestep + `D 0` tick + `eb`/`gp`/`gr`/`go`.
+   - Compile natively: `facetc build out.fpp -o build` (legacy `.gpp` also accepted) → ~2 MB RSS, ~30–200× faster than CPython!
+2. **Game & Shader Scripts (`*.gd`, `*.cs`, `*.cpp`, `*.h`, `*.hpp`, `*.rs`, `*.wgsl`) → Canonical SoA ECS Facet++**
+   - Maps `_physics_process`, `Update()`, Unreal `UCLASS`/`AActor`/`Tick`/`LineTraceSingleByChannel`/`AddImpulse`, Rust Bevy/`wgpu`, and WGSL into `E` SoA tables + `et` fixed timestep + `D 0` tick + `eb`/`gp`/`gr`/`go` + streaming hints.
 3. **3D/UI Apps (`*.js` Three.js / Electron) → Facet++ + `.gwasm` + `facet-load.js`**
    - Drops Chromium/Node overhead (`< 40 MB` native target vs 500 MB+ Electron; `5.7 KB gz` web bridge).
 

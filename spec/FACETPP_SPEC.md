@@ -10,7 +10,7 @@ Target Audience: Autonomous LLM/agent code generators, compilers, verifiers (zer
 Facet++ eliminates syntactic elements that exist solely for human aesthetics and instead optimizes directly for:
 
 1. **Minimal BPE token count per semantic operation**
-   - Every opcode is a 1-character or 2-character pure ASCII identifier (`m`, `P`, `A`, `E`, `G`, `V`, `O`, `F`, `k`, `add`, `es`, `eb`, `gm`, `gs`, `vi`, `vm`, `vc`, `oc`, etc.).
+   - Every opcode is a 1-to-3-character pure ASCII identifier (`m`, `P`, `A`, `E`, `G`, `F`, `k`, `add`, `es`, `eb`, `gm`, `gs`, `vi`, `vm`, `vc`, `ow`, `oc`, etc.).
    - No symbol soup (`~!@#$%^&*{}[];:()`). Modern BPE tokenizers (cl100k_base, o200k_base, SentencePiece variants) encode ` <single-ascii-letter>` and `<1..3-digit-int>` as 1 token each, while punctuation chains split into 1 token per glyph.
    - Exactly **one valid syntactic form** per operation (canonical determinism). Zero synonyms, zero optional semicolons, zero optional commas, zero comments inside `.gpp` source units.
 2. **Flat, context-free SSA / Polish linear structure**
@@ -212,7 +212,7 @@ Rules:
 | `tx` | `<x:f> <y:f> <size:f> <color> <anchor> <str_id\|tok>` | XML-escaped SVG text label (resolves interned `S` IDs when integer). |
 | `lg` | `<x0:f> <y0:f> <x1:f> <y1:f> <c0> <c1>` | Linear gradient backdrop definition + full-canvas fill rect. |
 
-New `facetc` v0.5 subcommands: `fmt [--write]`, `stats`, `test <file|dir>`, `doc [--json]`.
+Key `facetc` subcommands: `outline`, `fmt [--write|--check]`, `stats`, `test <file|dir>`, `disasm`, `doc [--json]`.
 
 ---
 

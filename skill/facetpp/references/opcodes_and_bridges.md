@@ -12,6 +12,9 @@
 - `ln <x0> <y0> <x1> <y1> <stroke_hex> <sw>` — line segment
 - `bz <x0> <y0> <cx> <cy> <x1> <y1> <fill_hex> <stroke_hex> <sw>` — quadratic Bezier
 - `pg <fill_hex> <stroke_hex> <sw> <n> <x0> <y0> ...` — polygon / polyline
+- `ar <cx> <cy> <r> <start_deg> <sweep_deg> <stroke> <sw>` — circular arc / gauge ring
+- `tx <x> <y> <size> <color> <anchor> <str_id|tok>` — XML-escaped SVG text label
+- `lg <x0> <y0> <x1> <y1> <c0> <c1>` — linear gradient backdrop fill
 - `sv <str_id>` — save SVG + rasterize PNG (via Inkscape)
 
 ## Native-Compiled Compute & Sorting Opcodes (C11 `-O3`)
@@ -23,4 +26,4 @@
 - Blender:  `blender --background --python script.py`
 - Godot 4:  `godot --headless --path <proj_dir> --quit`
 - Inkscape: `inkscape in.svg --export-type=png --export-filename=out.png`
-- Facet++:    `facetc check <file.gpp>` / `facetc test examples` / `facet-doctor --deep`
+- Facet++:    `facetc check <file.fpp>` / `facetc outline <file.fpp>` / `facetc fmt <file.fpp> --check` / `facetc disasm <file.fpp>` / `facetc test examples` / `facet-doctor --deep`

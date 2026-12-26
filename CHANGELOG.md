@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased (main)
+- **Spec, skill & reference docs sync (`FACETPP_SPEC.md`, `SKILL.md`, `references/*.md`):** updated opcode length note (`1-to-3-character`, removed nonexistent `V`/`O` examples), listed `outline`/`fmt --check`/`disasm`, added `ar`/`tx`/`lg` SVG HUD opcodes to `opcodes_and_bridges.md`, added Unreal C++/Rust/WGSL lifting extensions to `code_conversion_and_scripting.md`, and noted `--vision` on `facet-video-sheet` plus `.fpp`/`.gpp` labeling.
 - **C11 runtime overflow/NULL hardening & adapter opcode accuracy (`runtime/`, `adapters/`, `llms.txt`):**
   - `runtime/gem_rt.h`: fixed **64-bit `~15u` truncation bug** (`~(size_t)15u` — previously `~15u` zero-extended to `0x00000000FFFFFFF0`, letting allocations `>= 4 GiB` bypass bounds checks!), prevented `size_t` wraparound in `gem_arena_create`, `gem_arena_alloc`, and 32-bit `gem_ecs_alloc`, verified `calloc` result, added ISO C11 `timespec_get` fallback in `gem_now_ms()`, and added `NULL` guards to `gem_ecs_integrate`, `gem_ecs_wrap`, `gem_ecs_count_overlaps`, and `gem_bvh_raycast`.
   - `runtime/gem_os_overlay.h`: added `GEM_CAP_NET` (`64`), `GEM_CAP_FS_RO` (`128`), `GEM_CAP_FS_RW` (`256`), and `GEM_CAP_GPU` (`512`) matching `facetc doc --json`.
