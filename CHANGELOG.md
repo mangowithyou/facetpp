@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased (main)
+- **Bare-Python JSON errors, XML backup safety & MCP argument guards (`facet_xml.py`, `facet_atlas.py`, `facet_sfx_gen.py`, `facet-mcp`):**
+  - `facet_xml.py`: preserved the original `.bak` file instead of overwriting it on repeated `set`/`format` runs, and added a `32 MiB` file-size cap before loading XML into memory.
+  - `facet_atlas.py` & `facet_sfx_gen.py`: lazily imported/guarded optional `PIL`/`numpy` so `--help` and missing-dependency errors emit clean JSON with exit `1` on bare Python installations.
+  - `facet-mcp`: allowlisted `facet_clock_tune` `cmd` (`status|audit|profiles|apply`), rejected leading `'-'` flag injection on `facet_game_opt`/`facet_shader`/`facet_sfx_gen`/`facet_clock_tune` subcommands/presets, switched default `facet_lift` output extension to `.fpp`, and updated `facet_vision_inspect`/`facet_lift` tool descriptions.
 - **CI regression gates (`.github/workflows/ci.yml`):**
   - Tightened `facetc outline` assertion to `"unused_shaders":[1,2]`, added 16-bit P6 PPM `facet-vision` smoke check, added `gem_ecs_*`/`gem_bvh_raycast` `count > cap` & `NULL` checks to the strict C11 runtime gate, and added `facet_orm_pack.py` directory/negative-`--size` rejection checks.
 - **Emitter UB/NaN hardening & doctor IPC smoke check (`emit.rs`, `facet_doctor.py`, `CONTRIBUTING.md`):**

@@ -3,12 +3,17 @@
 Replaces harsh 22 kHz mono sine beeps with layered transient + sub-body + biquad-filtered
 noise tail + Schroeder room reverb + stereo micro-spread + peak normalization (-1 dBFS).
 """
+from __future__ import annotations
+
 import argparse
 import json
 import os
 import wave
 
-import numpy as np
+try:
+    import numpy as np
+except ImportError:
+    np = None  # type: ignore[assignment]
 
 SR = 48000
 
@@ -175,6 +180,8 @@ def _sweep(f0: float, f1: float, dur: float, square: bool = False) -> np.ndarray
 
 
 def generate_pack(out_dir: str, pack: str = "zombies") -> dict:
+    if np is None:
+        raise RuntimeError("optional dependency missing: numpy (install numpy)")
     os.makedirs(out_dir, exist_ok=True)
     files = {}
 
@@ -236,7 +243,7 @@ def main():
     args = ap.parse_args()
     try:
         print(json.dumps(generate_pack(args.out_dir, args.pack), indent=2))
-    except OSError as e:
+    except (OSError, RuntimeError) as e:
         print(json.dumps({"ok": False, "err": str(e)}, indent=2))
         raise SystemExit(1)
 

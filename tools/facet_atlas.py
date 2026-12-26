@@ -4,7 +4,6 @@ import argparse
 import json
 import math
 from pathlib import Path
-from PIL import Image
 
 
 def next_pow2(n: int) -> int:
@@ -12,6 +11,10 @@ def next_pow2(n: int) -> int:
 
 
 def pack_atlas(src_dir: str, out_png: str, out_json: str, pad: int = 2, max_size: int = 4096, trim: bool = False) -> dict:
+    try:
+        from PIL import Image
+    except ImportError as imp_err:
+        return {"ok": False, "err": f"optional dependency missing: {imp_err} (install pillow)"}
     pad = max(0, int(pad))
     max_size = max(16, int(max_size))
     imgs = []

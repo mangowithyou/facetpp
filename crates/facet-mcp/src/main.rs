@@ -581,10 +581,16 @@ fn handle_tool_call(name: &str, args: &JVal) -> (bool, String) {
         },
         "facet_clock_tune" => {
             let sub = args.get("cmd").and_then(|v| v.as_str()).unwrap_or("audit");
+            if !matches!(sub, "status" | "audit" | "profiles" | "apply") {
+                return (true, "{\"ok\":false,\"err\":\"cmd must be status|audit|profiles|apply\"}".into());
+            }
             let mut argv = vec![sub];
             let prof_s;
             if sub == "apply" {
                 prof_s = args.get("profile").and_then(|v| v.as_str()).unwrap_or("ac_performance").to_string();
+                if prof_s.starts_with('-') {
+                    return (true, "{\"ok\":false,\"err\":\"invalid profile\"}".into());
+                }
                 argv.push(&prof_s);
                 argv.push("--dry-run");
             }
@@ -595,6 +601,9 @@ fn handle_tool_call(name: &str, args: &JVal) -> (bool, String) {
         }
         "facet_game_opt" => {
             let sub = args.get("cmd").and_then(|v| v.as_str()).unwrap_or("sysinfo");
+            if sub.is_empty() || sub.starts_with('-') {
+                return (true, "{\"ok\":false,\"err\":\"invalid subcommand\"}".into());
+            }
             let mut argv = vec![sub];
             if let Some(target) = args.get("target").and_then(|v| v.as_str()) {
                 argv.push(target);
@@ -614,6 +623,9 @@ fn handle_tool_call(name: &str, args: &JVal) -> (bool, String) {
             let tmp_out = default_tmp_dir("facetpp_shaders").display().to_string();
             let argv_owned: Vec<String> = if let Some(preset) = args.get("preset").and_then(|v| v.as_str()) {
                 let engine = args.get("engine").and_then(|v| v.as_str()).unwrap_or("all");
+                if preset.starts_with('-') || engine.starts_with('-') {
+                    return (true, "{\"ok\":false,\"err\":\"invalid preset or engine\"}".into());
+                }
                 let out_dir = args.get("out_dir").and_then(|v| v.as_str()).unwrap_or(&tmp_out);
                 vec!["gen".into(), preset.into(), "--engine".into(), engine.into(), "-o".into(), out_dir.into()]
             } else {
@@ -696,6 +708,9 @@ fn handle_tool_call(name: &str, args: &JVal) -> (bool, String) {
         }
         "facet_sfx_gen" => {
             let pack = args.get("pack").and_then(|v| v.as_str()).unwrap_or("all");
+            if pack.starts_with('-') {
+                return (true, "{\"ok\":false,\"err\":\"invalid pack\"}".into());
+            }
             let tmp_out = default_tmp_dir("facetpp_sfx").display().to_string();
             let out_dir = args.get("out_dir").and_then(|v| v.as_str()).unwrap_or(&tmp_out);
             match run_py_tool("facet_sfx_gen.py", &["--pack", pack, "-o", out_dir]) {
@@ -707,7 +722,7 @@ fn handle_tool_call(name: &str, args: &JVal) -> (bool, String) {
             let Some(path_s) = args.get("path").and_then(|v| v.as_str()) else {
                 return (true, "{\"ok\":false,\"err\":\"missing 'path'\"}".into());
             };
-            let out_default = default_tmp_dir("facetpp_lifted.gpp").display().to_string();
+            let out_default = default_tmp_dir("facetpp_lifted.fpp").display().to_string();
             let out_s = args.get("out_path").and_then(|v| v.as_str()).unwrap_or(&out_default);
             let bin = facetpp_home().join("bin").join(if cfg!(windows) { "facet-lift.exe" } else { "facet-lift" });
             let cmd = Command::new(&bin)
@@ -752,7 +767,7 @@ fn tools_list_json() -> &'static str {
         "{\"name\":\"facet_draw_2d\",\"description\":\"Compile Facet++ 2D vector drawing opcodes (cv, el, rc, ln, bz, pg, ar, tx, lg) into SVG + Inkscape PNG + facet-vision visual inspection report.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"source\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"},\"name\":{\"type\":\"string\"},\"out_dir\":{\"type\":\"string\"}}}},",
         "{\"name\":\"facet_export_3d\",\"description\":\"Export Facet++ procedural 3D meshes to OBJ + glTF 2.0 + Blender/Godot/Unity/Unreal bridge scripts with topology check.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"source\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"},\"name\":{\"type\":\"string\"},\"engine\":{\"type\":\"string\"},\"out_dir\":{\"type\":\"string\"}}}},",
         "{\"name\":\"facet_blender_run\",\"description\":\"Execute a Blender bpy script headlessly, auto-render 4-angle Workbench contact views (front/right/back/iso), inspect each PNG via facet-vision, and export .blend + .glb.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"bpy_code\":{\"type\":\"string\"},\"script_path\":{\"type\":\"string\"},\"name\":{\"type\":\"string\"},\"out_dir\":{\"type\":\"string\"},\"render_views\":{\"type\":\"boolean\"}}}},",
-        "{\"name\":\"facet_vision_inspect\",\"description\":\"Inspect any image (PNG/PPM/JPG/WebP), 3D mesh (OBJ), or Facet++ scene (.fpp/.gpp) and return compact V metrics so the AI can see defects in milliseconds.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"frames\":{\"type\":\"integer\"}},\"required\":[\"path\"]}},",
+        "{\"name\":\"facet_vision_inspect\",\"description\":\"Inspect any image (PNG/PPM/JPG/JPEG/WebP/BMP/TGA, incl. 16-bit P6 PPM), 3D mesh (OBJ), or Facet++ scene (.fpp/.gpp) and return compact V metrics so the AI can see defects in milliseconds.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"frames\":{\"type\":\"integer\"}},\"required\":[\"path\"]}},",
         "{\"name\":\"facet_doctor\",\"description\":\"Run cross-platform health check on Facet++ v0.1.0 toolchain, DCCs, Python libs, and installed AI skills.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},",
         "{\"name\":\"facet_clock_tune\",\"description\":\"Cross-platform CPU & GPU AC-vs-Battery power status, audit, profiles, or dry-run apply (Linux sysfs/RAPL, macOS pmset, Windows powercfg, BSD sysctl).\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"cmd\":{\"type\":\"string\"},\"profile\":{\"type\":\"string\"}}}},",
         "{\"name\":\"facet_game_opt\",\"description\":\"Cross-platform game optimizer & bug triager (sysinfo, gamemode, find-configs, shader-cache, thermals, launch-opts, config, log, csv, mods).\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"cmd\":{\"type\":\"string\"},\"target\":{\"type\":\"string\"},\"game\":{\"type\":\"string\"}}}},",
@@ -761,7 +776,7 @@ fn tools_list_json() -> &'static str {
         "{\"name\":\"facet_perf_audit\",\"description\":\"Static bloat, shader, VRAM, Tick()/Update(), and physics audit for Godot 4, Unity, Unreal Engine 4, and Unreal Engine 5 projects.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"project_dir\":{\"type\":\"string\"}},\"required\":[\"project_dir\"]}},",
         "{\"name\":\"facet_unreal\",\"description\":\"Zero-download Unreal Engine 4 & 5 helper: scaffold (.uproject/INI/C++/USF), cvars, audit, or HLSL shader snippet (no UE install required).\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"cmd\":{\"type\":\"string\",\"enum\":[\"scaffold\",\"cvars\",\"audit\",\"shader\"]},\"name\":{\"type\":\"string\"},\"ue\":{\"type\":\"string\",\"enum\":[\"4\",\"5\"]},\"engine_ver\":{\"type\":\"string\"},\"profile\":{\"type\":\"string\",\"enum\":[\"zero-bloat\",\"balanced\",\"high\"]},\"project_dir\":{\"type\":\"string\"},\"preset\":{\"type\":\"string\"},\"out_dir\":{\"type\":\"string\"}}}},",
         "{\"name\":\"facet_sfx_gen\",\"description\":\"Generate 48 kHz 16-bit stereo WAV procedural SFX packs (zombies, ui, souls, charging, retro, all).\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"pack\":{\"type\":\"string\"},\"out_dir\":{\"type\":\"string\"}}}},",
-        "{\"name\":\"facet_lift\",\"description\":\"Transpile JS/Three.js, Python, GDScript, C#, Unreal C++ (.cpp/.h), Rust Bevy/wgpu, WGSL, or Blender bpy snippets into canonical Facet++ (.fpp/.gpp).\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"out_path\":{\"type\":\"string\"}},\"required\":[\"path\"]}},",
+        "{\"name\":\"facet_lift\",\"description\":\"Transpile JS/Three.js, Python, GDScript, .tscn, C#, Unreal C++ (.cpp/.h), Rust Bevy/wgpu, WGSL/GLSL/HLSL/USF shaders, or Blender bpy snippets into canonical Facet++ (.fpp/.gpp).\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"out_path\":{\"type\":\"string\"}},\"required\":[\"path\"]}},",
         "{\"name\":\"facet_video_sheet\",\"description\":\"Generate 3-5 FPS timestamped contact sheets (spreadsheets) from a video or frame directory for non-native-video AI inspection; set vision=true to attach facet-vision stats. Skip only when the AI can watch video directly.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"input\":{\"type\":\"string\"},\"out_dir\":{\"type\":\"string\"},\"fps\":{\"type\":\"integer\"},\"cols\":{\"type\":\"integer\"},\"rows\":{\"type\":\"integer\"},\"tile_w\":{\"type\":\"integer\"},\"vision\":{\"type\":\"boolean\"}},\"required\":[\"input\"]}}",
         "]}"
     )

@@ -15,7 +15,12 @@ def _strip_ns(tag: str) -> str:
     return tag.split("}", 1)[1] if "}" in tag else tag
 
 
+MAX_XML_BYTES = 32 * 1024 * 1024
+
+
 def _load_xml(path: str) -> tuple[ET.ElementTree, str]:
+    if os.path.getsize(path) > MAX_XML_BYTES:
+        raise ValueError(f"XML file exceeds {MAX_XML_BYTES // (1024 * 1024)} MiB safety limit: {path}")
     with open(path, "rb") as f:
         raw = f.read()
     enc = "utf-8"
@@ -146,7 +151,8 @@ def cmd_set(path: str, xpath: str, key: str, value: str, out_path: str | None, i
     if not dry_run:
         if os.path.abspath(dest) == os.path.abspath(path) and os.path.exists(dest):
             backup = dest + ".bak"
-            shutil.copy2(dest, backup)
+            if not os.path.exists(backup):
+                shutil.copy2(dest, backup)
         if indent:
             ET.indent(tree, space="  ")
         _save_xml(tree, dest, enc)
@@ -160,7 +166,8 @@ def cmd_format(path: str, out_path: str | None) -> dict:
     backup = None
     if os.path.abspath(dest) == os.path.abspath(path) and os.path.exists(dest):
         backup = dest + ".bak"
-        shutil.copy2(dest, backup)
+        if not os.path.exists(backup):
+            shutil.copy2(dest, backup)
     _save_xml(tree, dest, enc)
     return {"ok": True, "file": dest, "encoding": enc, "backup": backup}
 
