@@ -25,7 +25,7 @@ fi
 
 if command -v python3 >/dev/null 2>&1; then
   PY="python3"
-elif command -v python >/dev/null 2>&1; then
+elif command -v python >/dev/null 2>&1 && python -c 'import sys; sys.exit(0 if sys.version_info[0] >= 3 else 1)' >/dev/null 2>&1; then
   PY="python"
 else
   echo "error: python3 is required to run setup.py." >&2

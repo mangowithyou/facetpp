@@ -276,10 +276,29 @@ def _backup_once(path: Path, dry_run: bool) -> None:
         shutil.copy2(path, bak)
 
 
+def _install_file_atomic(src: Path, dst: Path, executable: bool = False) -> None:
+    """Copy src -> temp file -> os.replace(tmp, dst) to avoid ETXTBSY during live upgrades."""
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=".facet_tmp_", dir=str(dst.parent))
+    os.close(fd)
+    tmp_p = Path(tmp_name)
+    try:
+        shutil.copy2(src, tmp_p)
+        if executable and os.name != "nt":
+            tmp_p.chmod(tmp_p.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+        os.replace(tmp_p, dst)
+    except Exception:
+        try:
+            tmp_p.unlink()
+        except OSError:
+            pass
+        raise
+
+
 def _write_shim(name: str, py_file: Path, dry_run: bool) -> None:
     if os.name == "nt":
         shim = GEM_BIN / f"{name}.cmd"
-        body = f'@echo off\r\npython "{py_file}" %*\r\n'
+        body = f'@echo off\r\n"{sys.executable}" "{py_file}" %*\r\n'
     else:
         shim = GEM_BIN / name
         body = f'#!/bin/sh\nexec {shlex.quote(sys.executable)} {shlex.quote(str(py_file))} "$@"\n'
@@ -333,14 +352,21 @@ def release_asset_name(os_id: str, arch: str) -> str | None:
     return None
 
 
+MAX_ARCHIVE_UNPACKED_BYTES = 256 * 1024 * 1024
+
+
 def _safe_extract_tar(tf: tarfile.TarFile, dest: Path) -> None:
     base = dest.resolve()
+    total = 0
     for m in tf.getmembers():
         if m.issym() or m.islnk() or m.isdev():
             raise ValueError(f"unsafe tar entry (link/device): {m.name}")
         target = (base / m.name).resolve()
         if base != target and base not in target.parents:
             raise ValueError(f"unsafe tar entry: {m.name}")
+        total += max(0, int(m.size))
+        if total > MAX_ARCHIVE_UNPACKED_BYTES:
+            raise ValueError("tar archive exceeds 256 MiB unpacked limit")
     if sys.version_info >= (3, 12):
         tf.extractall(base, filter="data")
     else:
@@ -349,12 +375,16 @@ def _safe_extract_tar(tf: tarfile.TarFile, dest: Path) -> None:
 
 def _safe_extract_zip(zf: zipfile.ZipFile, dest: Path) -> None:
     base = dest.resolve()
+    total = 0
     for zi in zf.infolist():
         if stat.S_ISLNK(zi.external_attr >> 16):
             raise ValueError(f"unsafe zip entry (symlink): {zi.filename}")
         target = (base / zi.filename).resolve()
         if base != target and base not in target.parents:
             raise ValueError(f"unsafe zip entry: {zi.filename}")
+        total += max(0, int(zi.file_size))
+        if total > MAX_ARCHIVE_UNPACKED_BYTES:
+            raise ValueError("zip archive exceeds 256 MiB unpacked limit")
     zf.extractall(base)
 
 
@@ -376,11 +406,7 @@ def try_install_prebuilt(sysinfo: dict[str, Any], dry_run: bool) -> bool:
             return True
         GEM_BIN.mkdir(parents=True, exist_ok=True)
         for b in RUST_BINS:
-            src = bundled_bin / (b + ext)
-            dst = GEM_BIN / (b + ext)
-            shutil.copy2(src, dst)
-            if os.name != "nt":
-                dst.chmod(dst.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+            _install_file_atomic(bundled_bin / (b + ext), GEM_BIN / (b + ext), executable=True)
         return True
 
     asset = release_asset_name(sysinfo["os_id"], sysinfo["arch"])
@@ -432,10 +458,7 @@ def try_install_prebuilt(sysinfo: dict[str, Any], dry_run: bool) -> bool:
                 return False
             GEM_BIN.mkdir(parents=True, exist_ok=True)
             for b in RUST_BINS:
-                dst = GEM_BIN / (b + ext)
-                shutil.copy2(src_bin / (b + ext), dst)
-                if os.name != "nt":
-                    dst.chmod(dst.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+                _install_file_atomic(src_bin / (b + ext), GEM_BIN / (b + ext), executable=True)
             return True
     except Exception as e:
         print(f"  [i] Prebuilt download unavailable ({e}); will build from source.")
@@ -476,9 +499,7 @@ def build_and_install_core(skip_build: bool, dry_run: bool, prebuilt_installed: 
             if not src.exists():
                 print(f"[!] Missing built binary: {src}", file=sys.stderr)
                 return False
-            shutil.copy2(src, dst)
-            if os.name != "nt":
-                dst.chmod(dst.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+            _install_file_atomic(src, dst, executable=True)
 
     # Install legacy Gem++ compatibility shims (gemc / gem-*)
     if not dry_run:
@@ -548,7 +569,7 @@ def _compact_skill_block() -> str:
         f"- Full skill instructions: `{skill_path}` | Spec: `{spec_path}`.\n"
         "- Discipline: no cutting corners — guessing is cutting corners. Verify with real tool output before claiming success or impossibility. Never silently substitute a simplified clone when asked to port/rework an existing project (verify whether a faithful port is possible; if not, say clearly that you can't and why).\n"
         "- Model tiers & swarm: scale step size to capability (local/small LLM = tiny edits + `facetc patch` + generators; fast = strict verify checkpoints; frontier = architecture/3D under hard gates). In swarms, keep disjoint file ownership, isolated branches/worktrees, single-writer manifests/lockfiles, and worker-scoped temp dirs (`skill/facetpp/references/ai_model_tiers_and_swarm.md`).\n"
-        "- Workflow: emit compact flat-SSA `.gpp` -> run `facetc check` -> repair via JSON diagnostics & `facetc patch` -> verify visuals/meshes with `facet-vision` (for animations/games/videos, use 3-5 FPS `facet-video-sheet` spreadsheets unless the AI supports native video input).\n"
+        "- Workflow: emit compact flat-SSA `.fpp` (legacy `.gpp` supported) -> run `facetc check` -> repair via JSON diagnostics & `facetc patch` -> verify visuals/meshes with `facet-vision` (for animations/games/videos, use 3-5 FPS `facet-video-sheet` spreadsheets unless the AI supports native video input).\n"
         "- Keep diagnostics non-invasive (never bypass anti-cheat/DRM or modify CPU voltages/MSRs).\n"
         f"{MARKER_END}"
     )
@@ -588,7 +609,7 @@ def _merge_mcp_json(path: Path, root_key: str, entry: dict[str, Any], dry_run: b
     path.parent.mkdir(parents=True, exist_ok=True)
     data: dict[str, Any] = {}
     if path.exists():
-        raw = path.read_text(encoding="utf-8", errors="ignore").strip()
+        raw = path.read_text(encoding="utf-8-sig", errors="ignore").strip()
         if raw:
             try:
                 parsed = json.loads(raw)

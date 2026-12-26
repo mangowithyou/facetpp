@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased (main)
+- **Installer atomic upgrades, BOM-safe MCP merging & archive caps (`setup.py`, `install.sh`):**
+  - `setup.py`: added `_install_file_atomic()` (`mkstemp` + `os.replace`) for binary installs to avoid `ETXTBSY` when upgrading while `facet-mcp` is running; quoted `sys.executable` directly in Windows `.cmd` shims; added a `256 MiB` unpacked-size cap to `_safe_extract_tar()`/`_safe_extract_zip()`; decoded MCP configs with `utf-8-sig` (handles UTF-8 BOM JSON files); updated `_compact_skill_block()` to `.fpp` (legacy `.gpp`).
+  - `install.sh`: verified fallback `python` is Python 3+ before invoking `setup.py`.
 - **Headless VM camera/exposure NaN safety & `lod_levels` OOM guard (`vm.rs`):**
   - `vm.rs`: clamped `stream.lod_levels` to `[1, 32]` (prevents OOM allocation on forged `.gemb` bundles), sanitized non-finite camera position/target/FOV/near/far, `light_int`, `exposure`, and `horizon_t` (prevents `NaN` framebuffers and invalid `NaN` JSON manifests), and verified non-finite headlight projection coords before clamping. Added unit test `test_run_headless_clamps_huge_lod_levels_and_sanitizes_nan_camera`.
 - **16-bit PPM support, `.gemb` strict bounds, hologram `pow()` NaN safety & brace-safe audits (`vision.rs`, `codec.rs`, `facet_shader_gen.py`, `facet_perf_audit.py`):**
