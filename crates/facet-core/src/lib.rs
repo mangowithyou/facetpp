@@ -217,4 +217,26 @@ mod tests {
         assert!(c.contains("& 63u"), "expected masked shift count");
         assert!(!c.contains("g_strs[9]"), "expected out-of-range string index omitted");
     }
+
+    #[test]
+    fn test_checker_rejects_ver_wrap_neg_cap_and_fixes_uam_patch() {
+        let ver_wrap = "m t 65537 1\n";
+        let errs = compile_source("vw", ver_wrap).unwrap_err();
+        assert!(errs.iter().any(|d| d.err == "E_SYNTAX" && d.got.contains("65537")));
+
+        let neg_cap = "m t 1 1\nA 0 4096 1\nE 0 -5 0 1 p\n";
+        let errs = compile_source("nc", neg_cap).unwrap_err();
+        assert!(errs.iter().any(|d| d.err == "E_SYNTAX" && d.got.contains("-5")));
+
+        let oob_ecs = "m t 1 1\nA 0 16 1\nE 0 4 0 1 p\n";
+        let errs = compile_source("oe", oob_ecs).unwrap_err();
+        assert!(errs.iter().any(|d| d.err == "E_ARENA_OOB" && d.want == "bytes>=64"));
+
+        let uam_wr = "m t 1 1\nA 0 256 0\na 0 0 i 4\nmv 1 0\nk 2 i 7\nwr 0 0 2\n";
+        let errs = compile_source("uw", uam_wr).unwrap_err();
+        let d = errs.iter().find(|d| d.err == "E_USE_AFTER_MOVE").unwrap();
+        let p = d.patch.as_ref().unwrap();
+        assert_eq!(p.old, "mv 1 0");
+        assert_eq!(p.new, "cp 1 0");
+    }
 }

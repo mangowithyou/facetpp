@@ -5,8 +5,8 @@ use std::collections::{HashMap, HashSet};
 #[derive(Clone, Debug)]
 enum RegState {
     Live,
-    Moved(usize),      // moved at line
-    Dropped(usize),    // dropped at line
+    Moved(usize, String, u32), // moved at line, original line text, destination reg
+    Dropped(usize),            // dropped at line
 }
 
 #[derive(Clone, Debug)]
@@ -125,15 +125,16 @@ pub fn check_and_build(file: &str, stmts: Vec<RawStmt>) -> Result<Program, Vec<D
                     continue;
                 }
                 let id = s.args[0].as_str_like().unwrap_or("unnamed").to_string();
-                let ver = s.args[1].as_i64().unwrap_or(0) as u16;
+                let ver_raw = s.args[1].as_i64().unwrap_or(0);
+                let ver = ver_raw as u16;
                 let flags = s.args[2].as_i64().unwrap_or(0) as u16;
-                if ver != 1 {
+                if ver_raw != 1 {
                     diags.push(diag_err(
                         file,
                         s,
                         "E_SYNTAX",
                         vec![],
-                        format!("ver={}", ver),
+                        format!("ver={}", ver_raw),
                         "ver=1".into(),
                         Some(Patch {
                             kind: "replace_line".into(),
@@ -280,9 +281,21 @@ pub fn check_and_build(file: &str, stmts: Vec<RawStmt>) -> Result<Program, Vec<D
                         None,
                     ));
                 }
+                if cap < 0 {
+                    diags.push(diag_err(
+                        file,
+                        s,
+                        "E_SYNTAX",
+                        vec![("table".into(), tid)],
+                        format!("cap={}", cap),
+                        "cap>=0".into(),
+                        None,
+                    ));
+                    continue;
+                }
                 ecs_tables.push(EcsTableDecl {
                     id: tid as u32,
-                    cap: cap.max(0) as usize,
+                    cap: cap as usize,
                     arena_id: aid as u32,
                     cols,
                     line: s.span.line,
@@ -496,7 +509,9 @@ pub fn check_and_build(file: &str, stmts: Vec<RawStmt>) -> Result<Program, Vec<D
                     op: "E".into(),
                     id_kv: vec![("arena".into(), t.arena_id as i64), ("table".into(), t.id as i64)],
                     got: total_need.map(|n| format!("need={}", n)).unwrap_or_else(|| "need=overflow".into()),
-                    want: format!("bytes>={}", a.bytes),
+                    want: total_need
+                        .map(|n| format!("bytes>={}", n))
+                        .unwrap_or_else(|| "valid_size".into()),
                     patch: target_bytes.map(|tb| Patch {
                         kind: "replace_line".into(),
                         line: a.line,
@@ -555,20 +570,14 @@ pub fn check_and_build(file: &str, stmts: Vec<RawStmt>) -> Result<Program, Vec<D
             }
         };
         match info.state {
-            RegState::Moved(mv_line) => {
-                let patch = if info.def_op == "mv" {
-                    None
-                } else {
-                    // Caller might want cp on the move line; look up via move metadata not stored here,
-                    // handle specifically in caller or provide null.
-                    Some(Patch {
-                        kind: "replace_line".into(),
-                        line: mv_line,
-                        old: format!("mv"),
-                        new: format!("cp"),
-                        why: format!("use cp instead of mv on register {}", r),
-                    })
-                };
+            RegState::Moved(mv_line, mv_raw, mv_dst) => {
+                let patch = Some(Patch {
+                    kind: "replace_line".into(),
+                    line: mv_line,
+                    old: mv_raw,
+                    new: format!("cp {} {}", mv_dst, r),
+                    why: format!("replace move with copy so reg {} remains live", r),
+                });
                 diags.push(diag_err(
                     file,
                     s,
@@ -789,7 +798,7 @@ pub fn check_and_build(file: &str, stmts: Vec<RawStmt>) -> Result<Program, Vec<D
                 if let Some(info) = check_reg_live(src, s, &regs, &arena_epoch, &mut diags) {
                     moved_line_info.insert(src, (s.span.line, s.span.raw_line.clone(), dst));
                     if let Some(sr) = regs.get_mut(&src) {
-                        sr.state = RegState::Moved(s.span.line);
+                        sr.state = RegState::Moved(s.span.line, s.span.raw_line.clone(), dst);
                     }
                     let mut ninfo = info;
                     ninfo.def_line = s.span.line;
@@ -869,7 +878,8 @@ pub fn check_and_build(file: &str, stmts: Vec<RawStmt>) -> Result<Program, Vec<D
                         None,
                     ));
                 } else {
-                    *arena_epoch.entry(aid).or_insert(0) += 1;
+                    let ep = arena_epoch.entry(aid).or_insert(0);
+                    *ep = ep.saturating_add(1);
                     arena_used.insert(aid, 0);
                     reset_line_info.insert(aid, (s.span.line, s.span.raw_line.clone()));
                 }
@@ -1631,13 +1641,7 @@ pub fn check_and_build(file: &str, stmts: Vec<RawStmt>) -> Result<Program, Vec<D
                 if let Some(t) = ecs_tables.iter().find(|t| t.id == tid) {
                     if !t.cols.contains(&col_ch) {
                         let new_cols: Vec<String> = t.cols.iter().chain(std::iter::once(&col_ch)).map(|c| c.to_string()).collect();
-                        diags.push(diag_err(
-                            file,
-                            s,
-                            "E_ECS_COL",
-                            vec![("table".into(), tid as i64)],
-                            format!("col={}", col_ch),
-                            format!("one of {:?}", t.cols),
+                        let patch = if t.cols.len() < 16 {
                             Some(Patch {
                                 kind: "replace_line".into(),
                                 line: t.line,
@@ -1658,7 +1662,18 @@ pub fn check_and_build(file: &str, stmts: Vec<RawStmt>) -> Result<Program, Vec<D
                                     new_cols.join(" ")
                                 ),
                                 why: format!("add missing column {} to ECS table {}", col_ch, tid),
-                            }),
+                            })
+                        } else {
+                            None
+                        };
+                        diags.push(diag_err(
+                            file,
+                            s,
+                            "E_ECS_COL",
+                            vec![("table".into(), tid as i64)],
+                            format!("col={}", col_ch),
+                            format!("one of {:?}", t.cols),
+                            patch,
                         ));
                     } else if let (Some(vi), Some(want)) = (vinfo, col_type(col_ch)) {
                         if vi.ty != want {

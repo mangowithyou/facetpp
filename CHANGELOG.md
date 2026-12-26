@@ -1,6 +1,12 @@
 # Changelog
 
 ## Unreleased (main)
+- **Checker diagnostics & self-repair fixes (`checker.rs`):**
+  - Checked raw `i64` module version (`ver_raw != 1`) so values like `65537` no longer wrap to `u16` `1` and sneak past validation.
+  - Rejected negative ECS table `cap` with `E_SYNTAX` instead of silently clamping to `0`.
+  - Fixed inverted `E_ARENA_OOB` `want` message on `E` tables (`bytes>=<need>` instead of old `a.bytes`).
+  - Stored move line text and destination reg inside `RegState::Moved`, fixing `E_USE_AFTER_MOVE` self-repair patches across all opcodes (previously emitted broken `old: "mv", new: "cp"` outside `rw`).
+  - Guarded `rs` arena epoch increment with `saturating_add(1)` and omitted `ep` column-append auto-patch when table already has `16` columns (max arity).
 - **SFX zero-duration & reference-analyzer edge-case fixes (`facet_sfx_gen.py`, `facet_ref.py`):**
   - `facet_sfx_gen.py`: guarded `max(dur, 1e-4)` in `synth_zombie_groan()` and `synth_bunker_ambience()` to eliminate zero-division/NaN when `dur == 0`.
   - `facet_ref.py`: guarded `< 3x3` images against empty-slice `NaN` edge density, safely checked `getpalette()` length/None on tiny solid-color images, closed `Image.open` and `manifest.json` handles via `with`, and handled missing/corrupt inputs cleanly with JSON error + exit `1` in `cmd_analyze()`.
