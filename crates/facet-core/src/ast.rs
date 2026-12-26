@@ -262,8 +262,8 @@ pub struct StreamDecl {
 impl StreamDecl {
     /// Deterministic worst-case resident footprint estimate (MB) across Chebyshev LOD rings.
     pub fn estimate_vram_mb(&self) -> f64 {
-        let r = self.grid_r.max(0);
-        let lods = self.lod_levels.max(1);
+        let r = self.grid_r.clamp(0, 64);
+        let lods = self.lod_levels.clamp(1, 32);
         let mut total = 0.0f64;
         for dz in -r..=r {
             for dx in -r..=r {

@@ -53,6 +53,7 @@ impl JVal {
 struct JParser<'a> {
     b: &'a [u8],
     p: usize,
+    depth: usize,
 }
 
 impl<'a> JParser<'a> {
@@ -62,12 +63,25 @@ impl<'a> JParser<'a> {
         }
     }
     fn parse(&mut self) -> Option<JVal> {
+        if self.depth > 64 {
+            return None;
+        }
         self.skip_ws();
         let &c = self.b.get(self.p)?;
         match c {
             b'"' => self.parse_str().map(JVal::Str),
-            b'{' => self.parse_obj(),
-            b'[' => self.parse_arr(),
+            b'{' => {
+                self.depth += 1;
+                let res = self.parse_obj();
+                self.depth -= 1;
+                res
+            }
+            b'[' => {
+                self.depth += 1;
+                let res = self.parse_arr();
+                self.depth -= 1;
+                res
+            }
             b't' if self.b[self.p..].starts_with(b"true") => { self.p += 4; Some(JVal::Bool(true)) }
             b'f' if self.b[self.p..].starts_with(b"false") => { self.p += 5; Some(JVal::Bool(false)) }
             b'n' if self.b[self.p..].starts_with(b"null") => { self.p += 4; Some(JVal::Null) }
@@ -207,15 +221,48 @@ fn tool_which(bin: &str, ver_flag: &str) -> String {
     }
 }
 
+fn py_quote(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len() + 2);
+    out.push('"');
+    for ch in raw.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            _ => out.push(ch),
+        }
+    }
+    out.push('"');
+    out
+}
+
+fn safe_stem(raw: &str, fallback: &str) -> String {
+    let cleaned: String = raw
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '.') { c } else { '_' })
+        .collect();
+    let trimmed = cleaned.trim_matches('.');
+    if trimmed.is_empty() || trimmed.contains("..") {
+        fallback.into()
+    } else {
+        trimmed.into()
+    }
+}
+
 fn inspect_any_image(path: &Path) -> Result<String, String> {
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
     let img = if ext == "ppm" {
         ImageBuffer::read_ppm(path)?
     } else {
         let tmp = std::env::temp_dir().join(format!("facet_mcp_{}.ppm", std::process::id()));
-        let converter = if Command::new("magick").arg("-version").output().is_ok() { "magick" } else { "convert" };
+        let converter = if Command::new("magick").arg("-version").output().map(|o| o.status.success()).unwrap_or(false) {
+            "magick"
+        } else {
+            "convert"
+        };
         let st = Command::new(converter)
-            .args([path.to_str().unwrap_or(""), "-resize", "320x320>", tmp.to_str().unwrap_or("")])
+            .args([path.as_os_str(), std::ffi::OsStr::new("-resize"), std::ffi::OsStr::new("320x320>"), tmp.as_os_str()])
             .status()
             .map_err(|e| format!("failed to run {}: {}", converter, e))?;
         if !st.success() {
@@ -291,7 +338,7 @@ fn handle_tool_call(name: &str, args: &JVal) -> (bool, String) {
                     false,
                     format!(
                         "{{\"ok\":true,\"module\":\"{}\",\"arenas\":{},\"ecs_tables\":{},\"meshes\":{},\"shaders\":{},\"caps\":{},\"stmts\":{}}}",
-                        p.header.id, p.arenas.len(), p.ecs_tables.len(), p.meshes.len(), p.shaders.len(), p.caps, p.stmts.len()
+                        json_escape(&p.header.id), p.arenas.len(), p.ecs_tables.len(), p.meshes.len(), p.shaders.len(), p.caps, p.stmts.len()
                     ),
                 ),
                 Err(diags) => {
@@ -310,7 +357,8 @@ fn handle_tool_call(name: &str, args: &JVal) -> (bool, String) {
                 .and_then(|v| v.as_str())
                 .map(PathBuf::from)
                 .unwrap_or_else(|| default_tmp_dir("facetpp_2d"));
-            let stem = args.get("name").and_then(|v| v.as_str()).unwrap_or("drawing");
+            let stem_s = safe_stem(args.get("name").and_then(|v| v.as_str()).unwrap_or("drawing"), "drawing");
+            let stem = stem_s.as_str();
             let _ = fs::create_dir_all(&out_dir);
             let prog = match compile_source(&fname, &src) {
                 Ok(p) => p,
@@ -356,7 +404,8 @@ fn handle_tool_call(name: &str, args: &JVal) -> (bool, String) {
                 .and_then(|v| v.as_str())
                 .map(PathBuf::from)
                 .unwrap_or_else(|| default_tmp_dir("facetpp_3d"));
-            let stem = args.get("name").and_then(|v| v.as_str()).unwrap_or("model");
+            let stem_s = safe_stem(args.get("name").and_then(|v| v.as_str()).unwrap_or("model"), "model");
+            let stem = stem_s.as_str();
             let engine = args.get("engine").and_then(|v| v.as_str()).unwrap_or("all");
             let _ = fs::create_dir_all(&out_dir);
             let prog = match compile_source(&fname, &src) {
@@ -411,7 +460,8 @@ fn handle_tool_call(name: &str, args: &JVal) -> (bool, String) {
                 .map(PathBuf::from)
                 .unwrap_or_else(|| default_tmp_dir("facetpp_blender"));
             let _ = fs::create_dir_all(&out_dir);
-            let name = args.get("name").and_then(|v| v.as_str()).unwrap_or("scene");
+            let name_s = safe_stem(args.get("name").and_then(|v| v.as_str()).unwrap_or("scene"), "scene");
+            let name = name_s.as_str();
             let render_views = args.get("render_views").and_then(|v| v.as_bool()).unwrap_or(true);
             let script_path = if let Some(sp) = args.get("script_path").and_then(|v| v.as_str()) {
                 PathBuf::from(sp)
@@ -419,9 +469,10 @@ fn handle_tool_call(name: &str, args: &JVal) -> (bool, String) {
                 let p = out_dir.join(format!("{}_run.py", name));
                 let mut code = bpy.to_string();
                 if render_views && !code.contains("GEM_BLENDER_DONE") {
+                    let out_dir_q = py_quote(&out_dir.display().to_string());
+                    let name_q = py_quote(name);
                     code.push_str(&format!(
-                        "\n# Auto multi-view inspection appended by facet-mcp\nimport mathutils, os\n_objs = [o for o in bpy.context.scene.objects if o.type == 'MESH']\nif _objs:\n    _mn = mathutils.Vector((1e9,1e9,1e9)); _mx = mathutils.Vector((-1e9,-1e9,-1e9))\n    for _o in _objs:\n        for _c in _o.bound_box:\n            _wc = _o.matrix_world @ mathutils.Vector(_c)\n            _mn.x=min(_mn.x,_wc.x); _mn.y=min(_mn.y,_wc.y); _mn.z=min(_mn.z,_wc.z)\n            _mx.x=max(_mx.x,_wc.x); _mx.y=max(_mx.y,_wc.y); _mx.z=max(_mx.z,_wc.z)\n    _ctr = (_mn+_mx)*0.5; _rad = max((_mx-_mn).length*0.5, 0.5)\n    _sc = bpy.context.scene\n    _sc.render.engine = 'BLENDER_WORKBENCH'; _sc.render.resolution_x = 320; _sc.render.resolution_y = 240\n    _sc.render.image_settings.file_format = 'PNG'\n    _cd = bpy.data.cameras.new('GemMcpCam'); _cam = bpy.data.objects.new('GemMcpCam', _cd)\n    _sc.collection.objects.link(_cam); _sc.camera = _cam\n    for _tag, _off in [('front',(0,-_rad*3,_rad*0.25)),('right',(_rad*3,0,_rad*0.25)),('back',(0,_rad*3,_rad*0.25)),('iso',(_rad*2.2,-_rad*2.4,_rad*1.6))]:\n        _cam.location = _ctr + mathutils.Vector(_off)\n        _cam.rotation_euler = (_ctr - _cam.location).to_track_quat('-Z','Y').to_euler()\n        _sc.render.filepath = os.path.join(r'{}', '{}_' + _tag + '.png')\n        bpy.ops.render.render(write_still=True)\n    bpy.ops.wm.save_as_mainfile(filepath=os.path.join(r'{}', '{}.blend'))\n    bpy.ops.export_scene.gltf(filepath=os.path.join(r'{}', '{}.glb'), export_format='GLB')\n    print('GEM_BLENDER_DONE')\n",
-                        out_dir.display(), name, out_dir.display(), name, out_dir.display(), name
+                        "\n# Auto multi-view inspection appended by facet-mcp\nimport mathutils, os\n_objs = [o for o in bpy.context.scene.objects if o.type == 'MESH']\nif _objs:\n    _mn = mathutils.Vector((1e9,1e9,1e9)); _mx = mathutils.Vector((-1e9,-1e9,-1e9))\n    for _o in _objs:\n        for _c in _o.bound_box:\n            _wc = _o.matrix_world @ mathutils.Vector(_c)\n            _mn.x=min(_mn.x,_wc.x); _mn.y=min(_mn.y,_wc.y); _mn.z=min(_mn.z,_wc.z)\n            _mx.x=max(_mx.x,_wc.x); _mx.y=max(_mx.y,_wc.y); _mx.z=max(_mx.z,_wc.z)\n    _ctr = (_mn+_mx)*0.5; _rad = max((_mx-_mn).length*0.5, 0.5)\n    _sc = bpy.context.scene\n    _sc.render.engine = 'BLENDER_WORKBENCH'; _sc.render.resolution_x = 320; _sc.render.resolution_y = 240\n    _sc.render.image_settings.file_format = 'PNG'\n    _cd = bpy.data.cameras.new('GemMcpCam'); _cam = bpy.data.objects.new('GemMcpCam', _cd)\n    _sc.collection.objects.link(_cam); _sc.camera = _cam\n    _od = {out_dir_q}; _nm = {name_q}\n    for _tag, _off in [('front',(0,-_rad*3,_rad*0.25)),('right',(_rad*3,0,_rad*0.25)),('back',(0,_rad*3,_rad*0.25)),('iso',(_rad*2.2,-_rad*2.4,_rad*1.6))]:\n        _cam.location = _ctr + mathutils.Vector(_off)\n        _cam.rotation_euler = (_ctr - _cam.location).to_track_quat('-Z','Y').to_euler()\n        _sc.render.filepath = os.path.join(_od, f'{{_nm}}_{{_tag}}.png')\n        bpy.ops.render.render(write_still=True)\n    bpy.ops.wm.save_as_mainfile(filepath=os.path.join(_od, f'{{_nm}}.blend'))\n    bpy.ops.export_scene.gltf(filepath=os.path.join(_od, f'{{_nm}}.glb'), export_format='GLB')\n    print('GEM_BLENDER_DONE')\n"
                     ));
                 }
                 if let Err(e) = fs::write(&p, code) {
@@ -454,7 +505,7 @@ fn handle_tool_call(name: &str, args: &JVal) -> (bool, String) {
                 .into_iter()
                 .rev()
                 .collect::<Vec<_>>()
-                .join("\\n");
+                .join("\n");
             (
                 !out.status.success(),
                 format!(
@@ -491,11 +542,11 @@ fn handle_tool_call(name: &str, args: &JVal) -> (bool, String) {
                     Ok(j) => (false, j),
                     Err(e) => (true, format!("{{\"ok\":false,\"err\":\"{}\"}}", json_escape(&e))),
                 },
-                _ => (true, format!("{{\"ok\":false,\"err\":\"unsupported ext {}\"}}", ext)),
+                _ => (true, format!("{{\"ok\":false,\"err\":\"unsupported ext {}\"}}", json_escape(&ext))),
             }
         }
         "facet_doctor" => match run_py_tool("facet_doctor.py", &[]) {
-            Ok(o) => (false, String::from_utf8_lossy(&o.stdout).trim().to_string()),
+            Ok(o) => (!o.status.success(), String::from_utf8_lossy(&o.stdout).trim().to_string()),
             Err(e) => (true, format!("{{\"ok\":false,\"err\":\"{}\"}}", json_escape(&e.to_string()))),
         },
         "facet_clock_tune" => {
@@ -508,7 +559,7 @@ fn handle_tool_call(name: &str, args: &JVal) -> (bool, String) {
                 argv.push("--dry-run");
             }
             match run_py_tool("facet_clock_tune.py", &argv) {
-                Ok(o) => (false, String::from_utf8_lossy(&o.stdout).trim().to_string()),
+                Ok(o) => (!o.status.success(), String::from_utf8_lossy(&o.stdout).trim().to_string()),
                 Err(e) => (true, format!("{{\"ok\":false,\"err\":\"{}\"}}", json_escape(&e.to_string()))),
             }
         }
@@ -701,7 +752,7 @@ fn main() {
         let Ok(line) = line else { break };
         let t = line.trim();
         if t.is_empty() { continue; }
-        let mut jp = JParser { b: t.as_bytes(), p: 0 };
+        let mut jp = JParser { b: t.as_bytes(), p: 0, depth: 0 };
         let Some(req) = jp.parse() else { continue };
         let method = req.get("method").and_then(|v| v.as_str()).unwrap_or("");
         let id = req.get("id");
@@ -747,7 +798,16 @@ mod tests {
     #[test]
     fn test_jparser_utf8_and_surrogate_pair() {
         let raw = r#"{"msg":"café — 90°C \uD83D\uDE80"}"#;
-        let val = JParser { b: raw.as_bytes(), p: 0 }.parse().unwrap();
+        let val = JParser { b: raw.as_bytes(), p: 0, depth: 0 }.parse().unwrap();
         assert_eq!(val.get("msg").and_then(|v| v.as_str()), Some("café — 90°C 🚀"));
+    }
+
+    #[test]
+    fn test_safe_stem_py_quote_and_depth_limit() {
+        assert_eq!(safe_stem("../../pwn", "scene"), "scene");
+        assert_eq!(safe_stem("hero's v1", "scene"), "hero_s_v1");
+        assert_eq!(py_quote("C:\\tmp\\a'\"\\"), "\"C:\\\\tmp\\\\a'\\\"\\\\\"");
+        let deep = "[".repeat(80) + &"]".repeat(80);
+        assert!(JParser { b: deep.as_bytes(), p: 0, depth: 0 }.parse().is_none());
     }
 }

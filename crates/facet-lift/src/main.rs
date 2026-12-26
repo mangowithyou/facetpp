@@ -282,6 +282,36 @@ fn estimate_bpe_tokens(s: &str) -> usize {
     toks
 }
 
+fn sanitize_mod_id(raw: &str) -> String {
+    let mut s: String = raw
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '_' })
+        .collect();
+    if s.is_empty() {
+        return "lifted".into();
+    }
+    if s.as_bytes()[0].is_ascii_digit() {
+        s.insert(0, '_');
+    }
+    s
+}
+
+fn json_escape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
 fn main() {
     let args: Vec<String> = env::args().collect();
     if args.len() < 2 {
@@ -290,11 +320,11 @@ fn main() {
     }
     let inp = Path::new(&args[1]);
     let ext = inp.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
-    let src = fs::read_to_string(inp).unwrap_or_else(|e| { eprintln!("{{\"ok\":false,\"err\":\"{}\"}}", e); process::exit(1); });
-    let mod_id = args.windows(2).find(|w| w[0] == "--name").map(|w| w[1].clone()).unwrap_or_else(|| {
-        inp.file_stem().and_then(|s| s.to_str()).unwrap_or("lifted")
-            .chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '_' }).collect()
+    let src = fs::read_to_string(inp).unwrap_or_else(|e| { eprintln!("{{\"ok\":false,\"err\":\"{}\"}}", json_escape(&e.to_string())); process::exit(1); });
+    let raw_mod_id = args.windows(2).find(|w| w[0] == "--name").map(|w| w[1].clone()).unwrap_or_else(|| {
+        inp.file_stem().and_then(|s| s.to_str()).unwrap_or("lifted").to_string()
     });
+    let mod_id = sanitize_mod_id(&raw_mod_id);
     let mode = detect_mode(&ext, &src);
     let lifted = match mode {
         "hud_gauge" => lift_hud_gauge(&mod_id),
@@ -309,7 +339,7 @@ fn main() {
     if let Some(out) = args.windows(2).find(|w| w[0] == "-o").map(|w| w[1].clone()) {
         if let Some(p) = Path::new(&out).parent() { let _ = fs::create_dir_all(p); }
         if let Err(e) = fs::write(&out, &lifted) {
-            eprintln!("{{\"ok\":false,\"err\":\"{}\"}}", e.to_string().replace('"', "\\\""));
+            eprintln!("{{\"ok\":false,\"err\":\"{}\"}}", json_escape(&e.to_string()));
             process::exit(1);
         }
     } else { print!("{}", lifted); }
@@ -320,7 +350,7 @@ fn main() {
     let tok_red = 100.0 * (1.0 - out_tok as f64 / in_tok.max(1) as f64);
     eprintln!(
         "{{\"ok\":true,\"mode\":\"{}\",\"module\":\"{}\",\"in_bytes\":{},\"out_bytes\":{},\"byte_reduction_pct\":{:.1},\"in_est_bpe\":{},\"out_est_bpe\":{},\"tok_reduction_pct\":{:.1}}}",
-        mode, mod_id, src.len(), lifted.len(), byte_red, in_tok, out_tok, tok_red
+        mode, json_escape(&mod_id), src.len(), lifted.len(), byte_red, in_tok, out_tok, tok_red
     );
 }
 
@@ -373,5 +403,11 @@ mod tests {
     fn test_lift_rust_bevy_detects_game_script() {
         let src = "use bevy::prelude::*;\nfn main() { App::new().run(); }\n";
         assert_eq!(detect_mode("rs", src), "game_script");
+    }
+
+    #[test]
+    fn test_sanitize_mod_id_handles_digits_spaces_and_quotes() {
+        assert_eq!(sanitize_mod_id("3d turret\"v1"), "_3d_turret_v1");
+        assert_eq!(sanitize_mod_id(""), "lifted");
     }
 }

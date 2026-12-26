@@ -90,6 +90,7 @@ pub fn apply_patches(source: &str, diags: &[Diagnostic]) -> (String, usize) {
         .map(|p| p.line)
         .collect();
     let mut seen_delete_lines = std::collections::HashSet::new();
+    let mut seen_inserts = std::collections::HashSet::new();
 
     // Pre-combine multiple cap-mask updates targeting the same `P` line
     let mut p_line_mask: std::collections::HashMap<usize, u32> = std::collections::HashMap::new();
@@ -123,6 +124,9 @@ pub fn apply_patches(source: &str, diags: &[Diagnostic]) -> (String, usize) {
                 }
             }
             "insert_before" => {
+                if !seen_inserts.insert((p.line, p.new.as_str())) {
+                    continue;
+                }
                 let idx = (p.line - 1).min(lines.len());
                 lines.insert(idx, p.new.clone());
                 applied += 1;
@@ -145,4 +149,37 @@ pub fn apply_patches(source: &str, diags: &[Diagnostic]) -> (String, usize) {
         out.push('\n');
     }
     (out, applied)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_apply_patches_dedupes_identical_inserts() {
+        let src = "m t 1 1\nQ\n";
+        let mk = |why: &str| Diagnostic {
+            err: "E_CAP".into(),
+            sev: "error".into(),
+            file: "t".into(),
+            line: 2,
+            col: 1,
+            tok: 0,
+            byte: 0,
+            op: "Q".into(),
+            id_kv: vec![],
+            got: "".into(),
+            want: "".into(),
+            patch: Some(Patch {
+                kind: "insert_before".into(),
+                line: 2,
+                old: "".into(),
+                new: "P 512".into(),
+                why: why.into(),
+            }),
+        };
+        let (out, n) = apply_patches(src, &[mk("a"), mk("b")]);
+        assert_eq!(n, 1);
+        assert_eq!(out, "m t 1 1\nP 512\nQ\n");
+    }
 }

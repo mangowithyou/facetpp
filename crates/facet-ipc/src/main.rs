@@ -106,35 +106,155 @@ fn ct_eq(a: &[u8], b: &[u8]) -> bool {
     diff == 0
 }
 
+fn json_escape(msg: &str) -> String {
+    let mut out = String::with_capacity(msg.len());
+    for c in msg.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => {
+                out.push_str(&format!("\\u{:04x}", c as u32));
+            }
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
 fn json_err(code: &str, msg: &str) {
-    let esc: String = msg
-        .chars()
-        .flat_map(|c| match c {
-            '"' => vec!['\\', '"'],
-            '\\' => vec!['\\', '\\'],
-            '\n' => vec!['\\', 'n'],
-            '\r' => vec!['\\', 'r'],
-            _ => vec![c],
-        })
-        .collect();
-    eprintln!("{{\"ok\":false,\"err\":\"{}\",\"msg\":\"{}\"}}", code, esc);
+    eprintln!("{{\"ok\":false,\"err\":\"{}\",\"msg\":\"{}\"}}", code, json_escape(msg));
+}
+
+/// Extract top-level JSON object string/primitive fields safely (immune to escaped substrings inside values).
+fn extract_top_level_fields(line: &str) -> Vec<(String, String)> {
+    let b = line.as_bytes();
+    let mut i = 0usize;
+    let skip_ws = |p: &mut usize| {
+        while *p < b.len() && b[*p].is_ascii_whitespace() {
+            *p += 1;
+        }
+    };
+    let read_str = |p: &mut usize| -> Option<String> {
+        if b.get(*p) != Some(&b'"') {
+            return None;
+        }
+        *p += 1;
+        let mut raw = Vec::new();
+        while *p < b.len() {
+            let c = b[*p];
+            *p += 1;
+            if c == b'"' {
+                return String::from_utf8(raw).ok();
+            }
+            if c == b'\\' {
+                let esc = *b.get(*p)?;
+                *p += 1;
+                match esc {
+                    b'"' => raw.push(b'"'),
+                    b'\\' => raw.push(b'\\'),
+                    b'/' => raw.push(b'/'),
+                    b'n' => raw.push(b'\n'),
+                    b'r' => raw.push(b'\r'),
+                    b't' => raw.push(b'\t'),
+                    x => raw.push(x),
+                }
+            } else {
+                raw.push(c);
+            }
+        }
+        None
+    };
+    let mut out = Vec::new();
+    skip_ws(&mut i);
+    if b.get(i) != Some(&b'{') {
+        return out;
+    }
+    i += 1;
+    loop {
+        skip_ws(&mut i);
+        if b.get(i) == Some(&b'}') || i >= b.len() {
+            break;
+        }
+        let Some(key) = read_str(&mut i) else {
+            break;
+        };
+        skip_ws(&mut i);
+        if b.get(i) != Some(&b':') {
+            break;
+        }
+        i += 1;
+        skip_ws(&mut i);
+        let val = match b.get(i) {
+            Some(b'"') => match read_str(&mut i) {
+                Some(s) => s,
+                None => break,
+            },
+            Some(b'{') | Some(b'[') => {
+                let mut depth = 0usize;
+                let mut in_str = false;
+                let mut esc = false;
+                let start = i;
+                while i < b.len() {
+                    let c = b[i];
+                    i += 1;
+                    if in_str {
+                        if esc {
+                            esc = false;
+                        } else if c == b'\\' {
+                            esc = true;
+                        } else if c == b'"' {
+                            in_str = false;
+                        }
+                    } else if c == b'"' {
+                        in_str = true;
+                    } else if c == b'{' || c == b'[' {
+                        depth += 1;
+                    } else if c == b'}' || c == b']' {
+                        depth = depth.saturating_sub(1);
+                        if depth == 0 {
+                            break;
+                        }
+                    }
+                }
+                String::from_utf8_lossy(&b[start..i]).to_string()
+            }
+            Some(_) => {
+                let start = i;
+                while i < b.len() && b[i] != b',' && b[i] != b'}' && !b[i].is_ascii_whitespace() {
+                    i += 1;
+                }
+                String::from_utf8_lossy(&b[start..i]).to_string()
+            }
+            None => break,
+        };
+        out.push((key, val));
+        skip_ws(&mut i);
+        if b.get(i) == Some(&b',') {
+            i += 1;
+        } else {
+            break;
+        }
+    }
+    out
+}
+
+fn read_line_bounded<R: BufRead>(reader: &mut R, out: &mut String, max_bytes: usize) -> std::io::Result<usize> {
+    out.clear();
+    let n = reader.take((max_bytes + 1) as u64).read_line(out)?;
+    if n > max_bytes {
+        return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "line exceeds max length"));
+    }
+    Ok(n)
 }
 
 /// Validates capability token and handles one JSON-line cursor steering frame.
 fn process_cursor_msg(line: &str, expected_cap: &str) -> String {
-    let get_field = |key: &str| -> Option<String> {
-        let pat = format!("\"{}\":", key);
-        let idx = line.find(&pat)? + pat.len();
-        let rest = line[idx..].trim_start();
-        if rest.starts_with('"') {
-            let end = rest[1..].find('"')?;
-            Some(rest[1..1 + end].to_string())
-        } else {
-            let end = rest
-                .find(|c: char| c == ',' || c == '}' || c.is_whitespace())
-                .unwrap_or(rest.len());
-            Some(rest[..end].to_string())
-        }
+    let fields = extract_top_level_fields(line);
+    let get_field = |key: &str| -> Option<&str> {
+        fields.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_str())
     };
     let authorized = get_field("cap")
         .map(|tok| ct_eq(tok.as_bytes(), expected_cap.as_bytes()))
@@ -142,14 +262,14 @@ fn process_cursor_msg(line: &str, expected_cap: &str) -> String {
     if !authorized {
         return "{\"ok\":false,\"err\":\"E_CAP_DENIED\"}".into();
     }
-    let seq = get_field("seq").unwrap_or_else(|| "0".into());
-    let x = get_field("x").unwrap_or_else(|| "0.5".into());
-    let y = get_field("y").unwrap_or_else(|| "0.5".into());
-    let state = get_field("state").unwrap_or_else(|| "idle".into());
-    let pulse = get_field("pulse").unwrap_or_else(|| "0".into());
+    let seq: i64 = get_field("seq").and_then(|s| s.parse().ok()).unwrap_or(0);
+    let x: f64 = get_field("x").and_then(|s| s.parse().ok()).filter(|v: &f64| v.is_finite()).unwrap_or(0.5);
+    let y: f64 = get_field("y").and_then(|s| s.parse().ok()).filter(|v: &f64| v.is_finite()).unwrap_or(0.5);
+    let state = get_field("state").unwrap_or("idle");
+    let pulse: i64 = get_field("pulse").and_then(|s| s.parse().ok()).unwrap_or(0);
     format!(
         "{{\"ok\":true,\"ack\":{},\"x\":{},\"y\":{},\"state\":\"{}\",\"pulse\":{}}}",
-        seq, x, y, state, pulse
+        seq, x, y, json_escape(state), pulse
     )
 }
 
@@ -157,7 +277,7 @@ fn process_cursor_msg(line: &str, expected_cap: &str) -> String {
 fn run_unix_server(sock_path: &str, cap: String, max_msgs: usize) -> Result<(), String> {
     let _ = std::fs::remove_file(sock_path);
     let listener = UnixListener::bind(sock_path).map_err(|e| format!("bind unix socket: {}", e))?;
-    println!("{{\"ok\":true,\"mode\":\"unix_server\",\"sock\":\"{}\"}}", sock_path);
+    println!("{{\"ok\":true,\"mode\":\"unix_server\",\"sock\":\"{}\"}}", json_escape(sock_path));
     let mut handled = 0usize;
     for conn in listener.incoming() {
         let stream = match conn {
@@ -171,7 +291,7 @@ fn run_unix_server(sock_path: &str, cap: String, max_msgs: usize) -> Result<(), 
         let mut reader = BufReader::new(cloned);
         let mut writer = stream;
         let mut line = String::new();
-        while reader.read_line(&mut line).unwrap_or(0) > 0 {
+        while matches!(read_line_bounded(&mut reader, &mut line, 65536), Ok(n) if n > 0) {
             let trimmed = line.trim();
             if !trimmed.is_empty() {
                 let ack = process_cursor_msg(trimmed, &cap);
@@ -243,7 +363,7 @@ fn run_unix_driver(sock_path: &str, cap: &str, frames: usize) -> Result<(), Stri
 fn run_tcp_server(addr: &str, cap: String, max_msgs: usize) -> Result<(), String> {
     let listener = TcpListener::bind(addr).map_err(|e| format!("bind tcp loopback: {}", e))?;
     let local = listener.local_addr().map_err(|e| format!("local_addr: {}", e))?;
-    println!("{{\"ok\":true,\"mode\":\"tcp_server\",\"addr\":\"{}\"}}", local);
+    println!("{{\"ok\":true,\"mode\":\"tcp_server\",\"addr\":\"{}\"}}", json_escape(&local.to_string()));
     let mut handled = 0usize;
     for conn in listener.incoming() {
         let stream = match conn {
@@ -258,7 +378,7 @@ fn run_tcp_server(addr: &str, cap: String, max_msgs: usize) -> Result<(), String
         let mut reader = BufReader::new(cloned);
         let mut writer = stream;
         let mut line = String::new();
-        while reader.read_line(&mut line).unwrap_or(0) > 0 {
+        while matches!(read_line_bounded(&mut reader, &mut line, 65536), Ok(n) if n > 0) {
             let trimmed = line.trim();
             if !trimmed.is_empty() {
                 let ack = process_cursor_msg(trimmed, &cap);
@@ -518,7 +638,20 @@ mod tests {
     fn test_cap_auth_rejects_embedded_token_outside_cap_field() {
         let spoof = format!("{{\"cap\":\"bad\",\"state\":\"{}\",\"seq\":1}}", DEFAULT_CAP_TOKEN);
         assert!(process_cursor_msg(&spoof, DEFAULT_CAP_TOKEN).contains("E_CAP_DENIED"));
+        let spoof_nested = format!("{{\"note\":\"\\\"cap\\\":\\\"{}\\\"\",\"cap\":\"bad\"}}", DEFAULT_CAP_TOKEN);
+        assert!(process_cursor_msg(&spoof_nested, DEFAULT_CAP_TOKEN).contains("E_CAP_DENIED"));
+        let spoof_missing = format!("{{\"note\":\"\\\"cap\\\":\\\"{}\\\"\",\"seq\":1}}", DEFAULT_CAP_TOKEN);
+        assert!(process_cursor_msg(&spoof_missing, DEFAULT_CAP_TOKEN).contains("E_CAP_DENIED"));
         let valid = format!("{{\"cap\":\"{}\",\"state\":\"idle\",\"seq\":7}}", DEFAULT_CAP_TOKEN);
         assert!(process_cursor_msg(&valid, DEFAULT_CAP_TOKEN).contains("\"ack\":7"));
+    }
+
+    #[test]
+    fn test_process_cursor_msg_sanitizes_json_fields() {
+        let msg = format!("{{\"cap\":\"{}\",\"seq\":\"1,\\\"ok\\\":false\",\"x\":NaN,\"state\":\"a\\\"b\\nc\"}}", DEFAULT_CAP_TOKEN);
+        let ack = process_cursor_msg(&msg, DEFAULT_CAP_TOKEN);
+        assert!(ack.contains("\"ack\":0"));
+        assert!(ack.contains("\"x\":0.5"));
+        assert!(ack.contains("\"state\":\"a\\\"b\\nc\""));
     }
 }

@@ -485,7 +485,7 @@ pub fn run_headless(prog: &Program, seed: u32, steps: usize) -> VmResult {
 
     let mut tables: HashMap<u32, EcsSoA> = HashMap::new();
     for td in &prog.ecs_tables {
-        tables.insert(td.id, EcsSoA::new(td.id, td.cap));
+        tables.insert(td.id, EcsSoA::new(td.id, td.cap.min(100_000)));
     }
 
     let mut meshes: Vec<MeshData> = prog.meshes.iter().map(make_procedural_mesh).collect();
@@ -529,7 +529,7 @@ pub fn run_headless(prog: &Program, seed: u32, steps: usize) -> VmResult {
         budget_mb: 0.0,
     };
     if let Some(sd) = &prog.stream {
-        let r = sd.grid_r.max(0);
+        let r = sd.grid_r.clamp(0, 64);
         let lods = sd.lod_levels.max(1) as usize;
         let mut counts = vec![0usize; lods];
         for dz in -r..=r {
@@ -543,7 +543,8 @@ pub fn run_headless(prog: &Program, seed: u32, steps: usize) -> VmResult {
                 counts[lod] += 1;
             }
         }
-        stream_state.active_chunks = ((2 * r + 1) * (2 * r + 1)) as usize;
+        let side = (2usize * r as usize) + 1;
+        stream_state.active_chunks = side.saturating_mul(side);
         stream_state.lod_counts = counts;
         stream_state.est_vram_mb = sd.estimate_vram_mb();
         stream_state.budget_mb = sd.vram_mb as f64;
@@ -563,16 +564,16 @@ pub fn run_headless(prog: &Program, seed: u32, steps: usize) -> VmResult {
                     }
                 }
             }
-            "ef" => {
+            "ef" if s.args.len() >= 4 => {
                 let tid = s.args[0].as_i64().unwrap_or(0) as u32;
-                let cnt = s.args[1].as_i64().unwrap_or(0) as usize;
+                let cnt = s.args[1].as_i64().unwrap_or(0).max(0) as usize;
                 let sd = s.args[2].as_i64().unwrap_or(seed as i64) as u32;
                 let mode = s.args[3].as_i64().unwrap_or(0) as u32;
                 if let Some(tbl) = tables.get_mut(&tid) {
                     tbl.fill_procedural(cnt, sd ^ seed, mode);
                 }
             }
-            "gc" => {
+            "gc" if s.args.len() >= 9 => {
                 cam_pos = [
                     s.args[0].as_f64().unwrap_or(0.0) as f32,
                     s.args[1].as_f64().unwrap_or(14.0) as f32,
@@ -587,25 +588,27 @@ pub fn run_headless(prog: &Program, seed: u32, steps: usize) -> VmResult {
                 near_p = s.args[7].as_f64().unwrap_or(0.5) as f32;
                 far_p = s.args[8].as_f64().unwrap_or(200.0) as f32;
             }
-            "gu" => {
+            "gu" if s.args.len() >= 3 => {
                 if let Some(sd) = &prog.stream {
                     let cx = s.args[0].as_f64().unwrap_or(0.0) as f32;
                     let cz = s.args[2].as_f64().unwrap_or(0.0) as f32;
                     let cs = sd.chunk_size.max(1) as f32;
                     let nf = [(cx / cs).floor() as i32, (cz / cs).floor() as i32];
-                    let shift = (nf[0] - stream_state.focus[0]).abs() + (nf[1] - stream_state.focus[1]).abs();
+                    let shift = (nf[0].saturating_sub(stream_state.focus[0])).saturating_abs()
+                        .saturating_add((nf[1].saturating_sub(stream_state.focus[1])).saturating_abs());
                     if shift > 0 {
-                        stream_state.evicted += (shift as usize) * (2 * sd.grid_r.max(0) as usize + 1);
+                        let span = 2usize * sd.grid_r.clamp(0, 64) as usize + 1;
+                        stream_state.evicted = stream_state.evicted.saturating_add((shift as usize).saturating_mul(span));
                     }
                     stream_state.focus = nf;
                 }
             }
-            "oc" => {
+            "oc" if s.args.len() >= 5 => {
                 for i in 0..5 {
                     cursor_state[i] = s.args[i].as_f64().unwrap_or(0.0) as f32;
                 }
             }
-            "eb" => {
+            "eb" if s.args.len() >= 2 => {
                 let tid = s.args[0].as_i64().unwrap_or(0) as u32;
                 let op = s.args[1].as_i64().unwrap_or(0) as u32;
                 tick_ops.push((tid, op));
@@ -661,7 +664,9 @@ pub fn run_headless(prog: &Program, seed: u32, steps: usize) -> VmResult {
             if let Some(sd) = &prog.stream {
                 let nf = [stream_state.focus[0] + 1, stream_state.focus[1]];
                 if nf != stream_state.focus {
-                    stream_state.evicted += (2 * sd.grid_r.max(0) + 1) as usize;
+                    stream_state.evicted = stream_state
+                        .evicted
+                        .saturating_add(2usize * sd.grid_r.clamp(0, 64) as usize + 1);
                     stream_state.focus = nf;
                 }
             }
@@ -780,11 +785,14 @@ pub fn run_headless(prog: &Program, seed: u32, steps: usize) -> VmResult {
     let sim_ms = t0.elapsed().as_secs_f64() * 1000.0;
     let mesh_json: Vec<String> = mesh_reps.iter().map(|m| m.to_json()).collect();
     let lod_json: Vec<String> = stream_state.lod_counts.iter().map(|c| c.to_string()).collect();
-    let alert_json: Vec<String> = alerts.iter().map(|a| format!("\"{}\"", a)).collect();
+    let alert_json: Vec<String> = alerts
+        .iter()
+        .map(|a| format!("\"{}\"", crate::json_escape(a)))
+        .collect();
 
     let manifest_json = format!(
         "{{\"v\":1,\"module\":\"{}\",\"seed\":{},\"frames\":{},\"sim_ms\":{:.3},\"cam\":{{\"pos\":[{:.2},{:.2},{:.2}],\"tgt\":[{:.2},{:.2},{:.2}],\"fov\":{:.1}}},\"stream\":{{\"focus\":[{},{}],\"active_chunks\":{},\"evicted\":{},\"lod_counts\":[{}],\"est_vram_mb\":{:.2},\"budget_mb\":{:.2}}},\"ecs\":{{\"entities\":{},\"tables\":{},\"net_delta_ents\":{}}},\"raycast\":{{\"nearest_hit\":{:.3}}},\"vision\":{},\"meshes\":[{}],\"visibility\":{{\"total\":{},\"visible\":{},\"culled\":{},\"occluded_est\":{}}},\"contacts\":{},\"shaders\":{{\"count\":{},\"nan_flags\":0}},\"diff\":{},\"alerts\":[{}]}}",
-        prog.header.id,
+        crate::json_escape(&prog.header.id),
         seed,
         steps,
         sim_ms,
@@ -884,7 +892,8 @@ fn render_frame(
     cursor: [f32; 5],
 ) -> ImageBuffer {
     let mut fb = ImageBuffer::new(w, h, [0.10, 0.14, 0.24, 1.0]);
-    let mut zbuf = vec![f32::INFINITY; w * h];
+    let px_count = w.checked_mul(h).expect("render dims overflow");
+    let mut zbuf = vec![f32::INFINITY; px_count];
 
     let fwd = norm3(sub3(cam_tgt, cam_pos));
     let right = norm3(cross3(fwd, [0.0, 1.0, 0.0]));
@@ -1008,6 +1017,16 @@ fn render_frame(
             };
             let proj_w = ((he[0] / cz) * f_scale / aspect * w as f32 * 0.5).max(1.5);
             let proj_h = ((he[1] / cz) * f_scale * h as f32 * 0.5).max(1.5);
+            if w == 0
+                || h == 0
+                || !cx.is_finite()
+                || !cy.is_finite()
+                || !cz.is_finite()
+                || !proj_w.is_finite()
+                || !proj_h.is_finite()
+            {
+                continue;
+            }
             let x0 = (cx - proj_w).floor().max(0.0) as usize;
             let x1 = (cx + proj_w).ceil().min((w - 1) as f32) as usize;
             let y0 = (cy - proj_h).floor().max(0.0) as usize;
@@ -1071,5 +1090,29 @@ mod tests {
         assert_eq!(tbl.pos[0], p0);
         assert_eq!(tbl.kind[0], k0);
         assert_eq!(tbl.active_count(), 4);
+    }
+
+    #[test]
+    fn test_run_headless_guards_short_args_and_huge_grid_r() {
+        let mut prog = crate::checker::compile_source("t", "m \"safe\\\"id\" 1 16\n").unwrap();
+        prog.stream = Some(StreamDecl {
+            arena_id: 0,
+            chunk_size: 16,
+            grid_r: 999_999,
+            lod_levels: 3,
+            vram_mb: 64,
+        });
+        prog.stmts.push(RawStmt {
+            op: "ef".into(),
+            args: vec![Atom::Int(0)],
+            span: Span { line: 1, col: 1, tok: 0, byte: 0, raw_line: String::new() },
+        });
+        prog.stmts.push(RawStmt {
+            op: "gc".into(),
+            args: vec![],
+            span: Span { line: 2, col: 1, tok: 0, byte: 0, raw_line: String::new() },
+        });
+        let res = run_headless(&prog, 1, 2);
+        assert!(res.manifest_json.contains("\"active_chunks\":16641"));
     }
 }
