@@ -109,7 +109,8 @@ def discover_wikimedia(query: str, limit: int) -> list[dict]:
 
 
 def analyze_single_image(path: str) -> dict:
-    img = Image.open(path).convert("RGB")
+    with Image.open(path) as raw_im:
+        img = raw_im.convert("RGB")
     w, h = img.size
     arr = np.asarray(img, dtype=np.float32) / 255.0
 
@@ -180,20 +181,23 @@ def analyze_single_image(path: str) -> dict:
         "luma_mean": round(float(luma.mean()), 3),
         "edge_density": edge_density,
         "palette": palette,
-        "gem_vision_exposure": gem_vision_stats["exposure_flag"] if gem_vision_stats else None,
-        "gem_vision_nan_pixels": gem_vision_stats["nan_pixels"] if gem_vision_stats else None,
+        "gem_vision_exposure": gem_vision_stats.get("exposure_flag") if gem_vision_stats else None,
+        "gem_vision_nan_pixels": gem_vision_stats.get("nan_pixels") if gem_vision_stats else None,
     }
 
 
 def build_contact_sheet(paths: list[str], out_path: str, cols: int = 3, tile: int = 280) -> None:
     if not paths:
         return
+    cols = max(1, int(cols))
+    tile = max(32, int(tile))
     rows = (len(paths) + cols - 1) // cols
     sheet = Image.new("RGB", (cols * tile + (cols + 1) * 8, rows * (tile + 24) + (rows + 1) * 8), (16, 22, 34))
     draw = ImageDraw.Draw(sheet)
     font = ImageFont.load_default()
     for i, p in enumerate(paths):
-        img = Image.open(p).convert("RGB")
+        with Image.open(p) as raw_im:
+            img = raw_im.convert("RGB")
         img.thumbnail((tile, tile), Image.Resampling.LANCZOS)
         r, c = divmod(i, cols)
         x0 = 8 + c * (tile + 8)

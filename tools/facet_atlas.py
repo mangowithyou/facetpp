@@ -12,7 +12,10 @@ def next_pow2(n: int) -> int:
 
 
 def pack_atlas(src_dir: str, out_png: str, out_json: str, pad: int = 2, max_size: int = 4096, trim: bool = False) -> dict:
+    pad = max(0, int(pad))
+    max_size = max(16, int(max_size))
     imgs = []
+    seen_names: set[str] = set()
     trimmed_count = 0
     src_p = Path(src_dir)
     if not src_p.is_dir():
@@ -20,7 +23,11 @@ def pack_atlas(src_dir: str, out_png: str, out_json: str, pad: int = 2, max_size
     for p in sorted(src_p.iterdir()):
         if not p.is_file() or p.suffix.lower() != ".png":
             continue
-        im = Image.open(p).convert("RGBA")
+        try:
+            with Image.open(p) as raw_im:
+                im = raw_im.convert("RGBA")
+        except OSError as e:
+            return {"ok": False, "err": f"failed to open '{p.name}': {e}"}
         if trim:
             bbox = im.getbbox()
             if bbox and bbox != (0, 0, im.width, im.height):
@@ -28,7 +35,9 @@ def pack_atlas(src_dir: str, out_png: str, out_json: str, pad: int = 2, max_size
                 trimmed_count += 1
         if im.width + pad * 2 > max_size or im.height + pad * 2 > max_size:
             return {"ok": False, "err": f"sprite '{p.name}' ({im.width}x{im.height}) exceeds max_size={max_size} with pad={pad}"}
-        imgs.append((p.stem, im))
+        name = p.stem if p.stem not in seen_names else p.name
+        seen_names.add(name)
+        imgs.append((name, im))
     if not imgs:
         return {"ok": False, "err": f"no PNG files found in {src_dir}"}
 
@@ -36,7 +45,7 @@ def pack_atlas(src_dir: str, out_png: str, out_json: str, pad: int = 2, max_size
     imgs.sort(key=lambda x: (-x[1].height, -x[1].width))
     total_area = sum((im.width + pad) * (im.height + pad) for _, im in imgs)
     est_w = max(next_pow2(int(math.ceil(math.sqrt(total_area)))), max(im.width + pad * 2 for _, im in imgs))
-    est_w = min(max_size, max(64, est_w))
+    est_w = max(16, min(max_size, max(64, est_w)))
 
     while True:
         cx, cy, row_h = pad, pad, 0

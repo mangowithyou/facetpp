@@ -30,6 +30,7 @@ def _load_xml(path: str) -> tuple[ET.ElementTree, str]:
 
 
 def _save_xml(tree: ET.ElementTree, dest: str, enc: str) -> None:
+    os.makedirs(os.path.dirname(os.path.abspath(dest)) or ".", exist_ok=True)
     tmp = dest + ".gemtmp"
     tree.write(tmp, encoding=enc, xml_declaration=True)
     os.replace(tmp, dest)
@@ -81,7 +82,10 @@ def cmd_validate(path: str) -> dict:
 def cmd_query(path: str, expr: str) -> dict:
     tree, enc = _load_xml(path)
     root = tree.getroot()
-    hits = root.findall(expr)
+    try:
+        hits = root.findall(expr)
+    except (SyntaxError, KeyError, TypeError, ValueError):
+        hits = []
     if not hits:
         # Fallback: match bare tag name anywhere
         hits = [e for e in root.iter() if _strip_ns(e.tag) == expr]
@@ -113,7 +117,7 @@ def cmd_set(path: str, xpath: str, key: str, value: str, out_path: str | None, i
     root = tree.getroot()
     try:
         targets = root.findall(xpath)
-    except SyntaxError:
+    except (SyntaxError, KeyError, TypeError, ValueError):
         targets = []
     if not targets:
         targets = [e for e in root.iter() if _strip_ns(e.tag) == xpath]

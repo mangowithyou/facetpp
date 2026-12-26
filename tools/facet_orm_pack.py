@@ -17,10 +17,11 @@ def load_gray(path: str | None, size: tuple[int, int], fill: float, invert: bool
         return (255 - arr) if invert else arr
     if not os.path.exists(path):
         raise FileNotFoundError(f"texture not found: {path}")
-    img = Image.open(path).convert("L")
-    if img.size != size:
-        img = img.resize(size, Image.Resampling.LANCZOS)
-    arr = np.asarray(img, dtype=np.uint8)
+    with Image.open(path) as raw_im:
+        img = raw_im.convert("L")
+        if img.size != size:
+            img = img.resize(size, Image.Resampling.LANCZOS)
+        arr = np.asarray(img, dtype=np.uint8)
     return (255 - arr) if invert else arr
 
 

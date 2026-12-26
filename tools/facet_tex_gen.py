@@ -7,6 +7,7 @@ Outputs: <out_dir>/<name>_{albedo,rough,normal,orm}.png (pure numpy + PIL, zero 
 import argparse
 import json
 import os
+import re
 import numpy as np
 from PIL import Image
 
@@ -109,8 +110,9 @@ def generate_pbr_textures(
         raise ValueError(f"unknown preset '{preset}', choose from {sorted(PRESET_DEFAULTS)}")
     def_hex, def_metal, norm_str = PRESET_DEFAULTS[preset]
     size = max(16, min(int(size), 4096))
+    name = re.sub(r"[^A-Za-z0-9_.-]+", "_", os.path.basename(name)).strip("._") or "tex"
     base = _hex_to_rgb01(base_hex or def_hex)
-    metal_val = float(def_metal if metallic_override is None else metallic_override)
+    metal_val = max(0.0, min(1.0, float(def_metal if metallic_override is None else metallic_override)))
     rng = np.random.default_rng(seed)
 
     yy, xx = np.mgrid[0:size, 0:size].astype(np.float32) / float(size)
@@ -380,8 +382,9 @@ def main():
         for idx, pname in enumerate(names):
             res = generate_pbr_textures(os.path.join(a.out_dir, pname), pname, pname, None, a.size, a.seed + idx)
             rows[pname] = res["seamless_err"]
-            im = Image.open(res["paths"]["albedo"]).resize((tile, tile), Image.Resampling.BILINEAR)
-            gal.paste(im, ((idx % 4) * tile, (idx // 4) * tile))
+            with Image.open(res["paths"]["albedo"]) as raw_im:
+                im = raw_im.resize((tile, tile), Image.Resampling.BILINEAR)
+                gal.paste(im, ((idx % 4) * tile, (idx // 4) * tile))
         gal_p = os.path.join(a.out_dir, "all_presets_gallery.png")
         gal.save(gal_p)
         print(json.dumps({"ok": True, "count": len(names), "gallery": gal_p, "seamless_err": rows}, indent=2))
@@ -389,7 +392,11 @@ def main():
     if a.list or not a.preset:
         print(json.dumps({"presets": sorted(PRESET_DEFAULTS), "count": len(PRESET_DEFAULTS)}, indent=2))
         return
-    print(json.dumps(generate_pbr_textures(a.out_dir, a.name, a.preset, a.color, a.size, a.seed, a.metallic), indent=2))
+    try:
+        print(json.dumps(generate_pbr_textures(a.out_dir, a.name, a.preset, a.color, a.size, a.seed, a.metallic), indent=2))
+    except (OSError, ValueError) as e:
+        print(json.dumps({"ok": False, "err": str(e)}, indent=2))
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

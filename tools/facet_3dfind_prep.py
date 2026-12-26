@@ -7,6 +7,7 @@ what was requested (rejecting unrelated downloads!) before importing into any ga
 import argparse
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -50,7 +51,8 @@ def make_2x2_sheet(views: list[str], out_path: str, title: str):
     font = ImageFont.load_default()
     draw.text((12, 8), f"3DFIND IDENTITY CHECK - {title}", fill=(250, 204, 21), font=font)
     for i, vp in enumerate(views[:4]):
-        img = Image.open(vp).convert("RGB").resize((tile_w, tile_h), Image.Resampling.LANCZOS)
+        with Image.open(vp) as raw_im:
+            img = raw_im.convert("RGB").resize((tile_w, tile_h), Image.Resampling.LANCZOS)
         r, c = divmod(i, 2)
         x0 = 8 + c * (tile_w + 8)
         y0 = 30 + r * (tile_h + 24)
@@ -65,15 +67,23 @@ def main():
     ap.add_argument("--out-dir", required=True)
     ap.add_argument("--name", default="")
     ap.add_argument("--expect", default="", help="Expected subject description/keywords for identity check")
-    ap.add_argument("--strip-rig", action="store_true", help="Strip imported armature so you can self-rig cleanly with gem_rig_kit.py")
+    ap.add_argument("--strip-rig", action="store_true", help="Strip imported armature so you can self-rig cleanly with facet_rig_kit.py")
     ap.add_argument("--target-height", type=float, default=0.0, help="Normalize height in meters (0 = keep)")
     ap.add_argument("--max-tris", type=int, default=0, help="Decimate if total tris exceed this (0 = keep full poly)")
     args = ap.parse_args()
 
     out_dir = os.path.abspath(args.out_dir)
-    os.makedirs(out_dir, exist_ok=True)
-    src = find_3d_file(os.path.abspath(args.input), out_dir)
-    stem = args.name or os.path.splitext(os.path.basename(src))[0]
+    try:
+        os.makedirs(out_dir, exist_ok=True)
+        in_abs = os.path.abspath(args.input)
+        if not os.path.exists(in_abs):
+            raise FileNotFoundError(f"input not found: {args.input}")
+        src = find_3d_file(in_abs, out_dir)
+    except Exception as e:
+        print(json.dumps({"ok": False, "err": str(e)}))
+        sys.exit(1)
+    raw_stem = args.name or os.path.splitext(os.path.basename(src))[0]
+    stem = re.sub(r"[^A-Za-z0-9_.-]+", "_", os.path.basename(raw_stem)).strip("._") or "model"
     bpy_script = os.path.join(out_dir, f"_prep_{stem}.py")
 
     src_lit = json.dumps(src)
@@ -129,6 +139,8 @@ if strip_rig and armatures_found:
         if o.name.startswith("Icosphere") and len(o.data.polygons) <= 100:
             bpy.data.objects.remove(o, do_unlink=True)
             meshes.remove(o)
+if not meshes:
+    raise RuntimeError("No meshes remain after stripping helper objects in " + src)
 
 bpy.ops.object.select_all(action='DESELECT')
 for o in meshes:
@@ -145,27 +157,42 @@ def bounds(objs):
             mx.x=max(mx.x,wc.x); mx.y=max(mx.y,wc.y); mx.z=max(mx.z,wc.z)
     return mn, mx
 
+def root_ancestors(objs):
+    seen = set()
+    roots = []
+    for o in objs:
+        r = o
+        while r.parent is not None:
+            r = r.parent
+        if r.name not in seen:
+            seen.add(r.name)
+            roots.append(r)
+    return roots
+
 mn, mx = bounds(meshes)
 h = max(mx.z - mn.z, 1e-4)
 if target_h > 0.0:
     sc = target_h / h
+    for r in root_ancestors(meshes):
+        r.scale *= sc
+    bpy.context.view_layer.update()
+    bpy.ops.object.select_all(action='DESELECT')
     for o in meshes:
-        if not o.parent:
-            o.scale *= sc
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = meshes[0]
     bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
     mn, mx = bounds(meshes)
 
 cx, cy, bz = (mn.x + mx.x) * 0.5, (mn.y + mx.y) * 0.5, mn.z
-for o in meshes:
-    if not o.parent:
-        o.location -= Vector((cx, cy, bz))
+for r in root_ancestors(meshes):
+    r.location -= Vector((cx, cy, bz))
 bpy.context.view_layer.update()
 
 total_tris = sum(sum(max(0, len(p.vertices) - 2) for p in o.data.polygons) for o in meshes)
 if max_tris > 0 and total_tris > max_tris:
     ratio = max(0.05, max_tris / float(total_tris))
     for o in meshes:
-        mod = o.modifiers.new("GemLOD", 'DECIMATE')
+        mod = o.modifiers.new("FacetLOD", 'DECIMATE')
         mod.ratio = ratio
         bpy.context.view_layer.objects.active = o
         bpy.ops.object.modifier_apply(modifier=mod.name)
