@@ -20,13 +20,17 @@ def pack_atlas(src_dir: str, out_png: str, out_json: str, pad: int = 2, max_size
     src_p = Path(src_dir)
     if not src_p.is_dir():
         return {"ok": False, "err": f"directory not found: {src_dir}"}
-    for p in sorted(src_p.iterdir()):
+    try:
+        entries = sorted(src_p.iterdir())
+    except OSError as e:
+        return {"ok": False, "err": f"cannot list directory '{src_dir}': {e}"}
+    for p in entries:
         if not p.is_file() or p.suffix.lower() != ".png":
             continue
         try:
             with Image.open(p) as raw_im:
                 im = raw_im.convert("RGBA")
-        except OSError as e:
+        except (OSError, ValueError) as e:
             return {"ok": False, "err": f"failed to open '{p.name}': {e}"}
         if trim:
             bbox = im.getbbox()
@@ -79,22 +83,25 @@ def pack_atlas(src_dir: str, out_png: str, out_json: str, pad: int = 2, max_size
             "u0": round(x / est_w, 6), "v0": round(y / atlas_h, 6),
             "u1": round((x + im.width) / est_w, 6), "v1": round((y + im.height) / atlas_h, 6),
         }
-    Path(out_png).parent.mkdir(parents=True, exist_ok=True)
-    Path(out_json).parent.mkdir(parents=True, exist_ok=True)
-    atlas.save(out_png, "PNG")
-    used_px = sum(im.width * im.height for _, im, _, _ in placed)
-    fill_pct = round(100.0 * used_px / max(1, est_w * atlas_h), 2)
-    manifest = {
-        "ok": True,
-        "atlas": str(out_png),
-        "width": est_w,
-        "height": atlas_h,
-        "count": len(frames),
-        "trimmed_count": trimmed_count,
-        "fill_pct": fill_pct,
-        "frames": frames,
-    }
-    Path(out_json).write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    try:
+        Path(out_png).parent.mkdir(parents=True, exist_ok=True)
+        Path(out_json).parent.mkdir(parents=True, exist_ok=True)
+        atlas.save(out_png, "PNG")
+        used_px = sum(im.width * im.height for _, im, _, _ in placed)
+        fill_pct = round(100.0 * used_px / max(1, est_w * atlas_h), 2)
+        manifest = {
+            "ok": True,
+            "atlas": str(out_png),
+            "width": est_w,
+            "height": atlas_h,
+            "count": len(frames),
+            "trimmed_count": trimmed_count,
+            "fill_pct": fill_pct,
+            "frames": frames,
+        }
+        Path(out_json).write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    except OSError as e:
+        return {"ok": False, "err": f"failed to write atlas output: {e}"}
     return manifest
 
 

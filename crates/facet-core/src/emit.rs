@@ -188,13 +188,16 @@ fn emit_c11_compute(prog: &Program) -> String {
                 _ => {}
             }
         }
+        for i in 0..f.params.len() {
+            let _ = writeln!(s, "    (void)r{};", i);
+        }
         for (&rid, &ty) in &reg_types {
             if param_set.contains(&rid) || ty == Ty::Void { continue; }
             if ty == Ty::Ptr {
                 let ety = ptr_elem_types.get(&rid).copied().unwrap_or(Ty::I64);
-                let _ = writeln!(s, "    {}* r{} = NULL;", c_elem_ty(ety), rid);
+                let _ = writeln!(s, "    {}* r{} = NULL; (void)r{};", c_elem_ty(ety), rid, rid);
             } else {
-                let _ = writeln!(s, "    {} r{} = 0;", c_ty(ty), rid);
+                let _ = writeln!(s, "    {} r{} = 0; (void)r{};", c_ty(ty), rid, rid);
             }
         }
 

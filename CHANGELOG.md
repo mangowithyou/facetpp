@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased (main)
+- **Strict C11 `-Werror` unused param/reg fix & atlas I/O guards (`emit.rs`, `facet_atlas.py`):**
+  - `emit.rs`: emitted portable ISO C11 `(void)rN;` statements for function parameters and local register declarations in `emit_c11_compute()`, eliminating `-Werror=unused-parameter` / `-Werror=unused-variable` failures on GCC, Clang, and MSVC.
+  - `facet_atlas.py`: wrapped `iterdir()`, `atlas.save()`, and manifest writes in `OSError` handlers (plus `ValueError` on corrupt PNGs) returning structured JSON errors and exit `1`.
 - **Lexer comment/escape fixes & C11 emitter safety (`lexer_parser.rs`, `emit.rs`):**
   - `lexer_parser.rs`: recognized `;` comments (matching `facetc fmt`), moved comment detection ahead of quote scanning so comments containing lone quotes auto-delete cleanly instead of triggering `E_SYNTAX unterminated_string`, added `\r` unescaping, and handled case-insensitive `nan`/`inf`/`-inf`/`infinity`/`-infinity` float literals so `k 0 f -inf` triggers `E_SHADER_PARAM`.
   - `emit.rs`: capped `g_strs` table emission at `id <= 4096` (prevents billion-entry C file DoS on `S 1000000000`), escaped `prog.header.id` via `c_str_escape()` / `json_escape()` in `GEM_MOD_ID` and compute `printf` output, sanitized `*/`/newlines in emitted C comments, and clamped `C` `argc` and `ef` spawn hints `>= 0`.
