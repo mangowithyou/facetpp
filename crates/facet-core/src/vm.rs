@@ -477,6 +477,10 @@ pub struct VmResult {
     pub alerts: Vec<String>,
 }
 
+fn fin_f32(v: f32, fallback: f32) -> f32 {
+    if v.is_finite() { v } else { fallback }
+}
+
 pub fn run_headless(prog: &Program, seed: u32, steps: usize) -> VmResult {
     let t0 = Instant::now();
     let (_backend, w, h, _fl) = prog.gpu.unwrap_or((6, 160, 90, 0));
@@ -530,7 +534,7 @@ pub fn run_headless(prog: &Program, seed: u32, steps: usize) -> VmResult {
     };
     if let Some(sd) = &prog.stream {
         let r = sd.grid_r.clamp(0, 64);
-        let lods = sd.lod_levels.max(1) as usize;
+        let lods = sd.lod_levels.clamp(1, 32) as usize;
         let mut counts = vec![0usize; lods];
         for dz in -r..=r {
             for dx in -r..=r {
@@ -626,6 +630,13 @@ pub fn run_headless(prog: &Program, seed: u32, steps: usize) -> VmResult {
 
     let dt = 1.0f32 / prog.fixed_hz.max(1) as f32;
     let is_cursor_app = prog.header.id.contains("cursor") || (prog.caps & caps::OVERLAY != 0 && prog.stream.is_none());
+    cam_pos = [fin_f32(cam_pos[0], 0.0), fin_f32(cam_pos[1], 14.0), fin_f32(cam_pos[2], 32.0)];
+    cam_tgt = [fin_f32(cam_tgt[0], 0.0), fin_f32(cam_tgt[1], 2.0), fin_f32(cam_tgt[2], 0.0)];
+    fov_deg = fin_f32(fov_deg, 60.0).clamp(1.0, 175.0);
+    near_p = if near_p.is_finite() && near_p > 0.001 { near_p } else { 0.1 };
+    far_p = if far_p.is_finite() && far_p > near_p { far_p } else { near_p + 200.0 };
+    let light_int = fin_f32(light_int, 1.1).clamp(0.0, 64.0);
+    let exposure = fin_f32(exposure, 1.15).clamp(0.0, 16.0);
 
     // Render frame 0 baseline snapshot
     let snap0 = render_frame(
@@ -895,15 +906,23 @@ fn render_frame(
     let px_count = w.checked_mul(h).expect("render dims overflow");
     let mut zbuf = vec![f32::INFINITY; px_count];
 
+    let safe_fov = fin_f32(fov_deg, 60.0).clamp(1.0, 175.0);
+    let safe_near = if near_p.is_finite() && near_p > 0.001 { near_p } else { 0.1 };
+    let safe_light_int = fin_f32(light_int, 1.1).clamp(0.0, 64.0);
+    let safe_exposure = fin_f32(exposure, 1.15).clamp(0.0, 16.0);
     let fwd = norm3(sub3(cam_tgt, cam_pos));
     let right = norm3(cross3(fwd, [0.0, 1.0, 0.0]));
     let up = cross3(right, fwd);
-    let f_scale = 1.0 / (fov_deg.to_radians() * 0.5).tan();
-    let aspect = w as f32 / h as f32;
+    let f_scale = 1.0 / (safe_fov.to_radians() * 0.5).tan();
+    let aspect = w.max(1) as f32 / h.max(1) as f32;
     let hdir = norm3([fwd[0], 0.0, fwd[2]]);
     let h_cz = dot3(hdir, fwd).max(0.05);
     let h_ny = (dot3(hdir, up) / h_cz) * f_scale;
-    let horizon_t = (0.5 - h_ny * 0.5).clamp(0.05, 0.90);
+    let horizon_t = if h_ny.is_finite() {
+        (0.5 - h_ny * 0.5).clamp(0.05, 0.90)
+    } else {
+        0.5
+    };
 
     // Sky gradient + pitch-matched ground band
     for y in 0..h {
@@ -956,7 +975,7 @@ fn render_frame(
     let project = |p: [f32; 3]| -> Option<(f32, f32, f32)> {
         let rel = sub3(p, cam_pos);
         let cz = dot3(rel, fwd);
-        if cz <= near_p {
+        if !cz.is_finite() || cz <= safe_near {
             return None;
         }
         let cx = dot3(rel, right);
@@ -1040,7 +1059,7 @@ fn render_frame(
             for yy in y0..=y1 {
                 let is_top = (yy as f32) < (y0 as f32 + (y1 - y0).max(1) as f32 * 0.35);
                 let ndl = if is_top { top_ndotl } else { side_ndotl };
-                let shade = (0.28 + ndl * 0.72 * light_int) * exposure;
+                let shade = (0.28 + ndl * 0.72 * safe_light_int) * safe_exposure;
                 let col = [
                     (base[0] * shade / (base[0] * shade + 0.65)).clamp(0.0, 1.0),
                     (base[1] * shade / (base[1] * shade + 0.65)).clamp(0.0, 1.0),
@@ -1061,10 +1080,12 @@ fn render_frame(
                 let hy = (cy as usize).min(h - 1);
                 let front = add3(p, [0.0, 0.1, he[2]]);
                 if let Some((fx, fy, fz)) = project(front) {
-                    let fxu = (fx as i32).clamp(0, (w - 1) as i32) as usize;
-                    let fyu = (fy as i32).clamp(0, (h - 1) as i32) as usize;
-                    if fz <= zbuf[fyu * w + fxu] + 0.5 {
-                        fb.set_pixel(fxu, fyu, [1.0, 0.96, 0.72, 1.0]);
+                    if fx.is_finite() && fy.is_finite() && fz.is_finite() {
+                        let fxu = (fx as i32).clamp(0, (w - 1) as i32) as usize;
+                        let fyu = (fy as i32).clamp(0, (h - 1) as i32) as usize;
+                        if fz <= zbuf[fyu * w + fxu] + 0.5 {
+                            fb.set_pixel(fxu, fyu, [1.0, 0.96, 0.72, 1.0]);
+                        }
                     }
                 } else {
                     let _ = (hx, hy);
@@ -1090,6 +1111,22 @@ mod tests {
         assert_eq!(tbl.pos[0], p0);
         assert_eq!(tbl.kind[0], k0);
         assert_eq!(tbl.active_count(), 4);
+    }
+
+    #[test]
+    fn test_run_headless_clamps_huge_lod_levels_and_sanitizes_nan_camera() {
+        let mut prog = crate::checker::compile_source("t", "m t 1 16\n").unwrap();
+        prog.stream = Some(StreamDecl {
+            arena_id: 0,
+            chunk_size: 16,
+            grid_r: 2,
+            lod_levels: 2_000_000_000,
+            vram_mb: 64,
+        });
+        prog.camera = Some(([f32::NAN, 0.0, 10.0], [0.0, 0.0, 0.0], 0.0, -5.0, f32::NAN));
+        let res = run_headless(&prog, 1, 1);
+        assert!(!res.manifest_json.contains("NaN") && !res.manifest_json.contains("inf"));
+        assert_eq!(analyze_image(&res.framebuffer).nan_pixels, 0);
     }
 
     #[test]

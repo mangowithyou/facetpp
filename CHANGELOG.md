@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased (main)
+- **Headless VM camera/exposure NaN safety & `lod_levels` OOM guard (`vm.rs`):**
+  - `vm.rs`: clamped `stream.lod_levels` to `[1, 32]` (prevents OOM allocation on forged `.gemb` bundles), sanitized non-finite camera position/target/FOV/near/far, `light_int`, `exposure`, and `horizon_t` (prevents `NaN` framebuffers and invalid `NaN` JSON manifests), and verified non-finite headlight projection coords before clamping. Added unit test `test_run_headless_clamps_huge_lod_levels_and_sanitizes_nan_camera`.
 - **16-bit PPM support, `.gemb` strict bounds, hologram `pow()` NaN safety & brace-safe audits (`vision.rs`, `codec.rs`, `facet_shader_gen.py`, `facet_perf_audit.py`):**
   - `vision.rs`: added Netpbm 16-bit big-endian `P6` decoding (`255 < maxval <= 65535`) so 16-bit PNGs converted via ImageMagick decode cleanly instead of garbling pixels, and rejected `maxval > 65535`.
   - `codec.rs`: validated `.gemb` header `body_len` against payload size and rejected trailing garbage bytes after the instruction stream (with unit tests).
