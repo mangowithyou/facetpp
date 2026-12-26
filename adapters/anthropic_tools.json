@@ -1,7 +1,7 @@
 [
   {
     "name": "facet_compile",
-    "description": "Compile and validate Facet++ (.gpp) source, returning compact JSON status or deterministic self-repair patches.",
+    "description": "Compile and validate Facet++ (.fpp/.gpp) source, returning compact JSON status or deterministic self-repair patches.",
     "input_schema": {
       "type": "object",
       "properties": {
@@ -12,7 +12,7 @@
   },
   {
     "name": "facet_vision_inspect",
-    "description": "Inspect any image (PNG/PPM/JPG/WebP), OBJ mesh, or .gpp scene and return compact V metrics.",
+    "description": "Inspect any image (PNG/PPM/JPG/WebP), OBJ mesh, or .fpp/.gpp scene and return compact V metrics.",
     "input_schema": {
       "type": "object",
       "properties": {
@@ -65,7 +65,7 @@
   },
   {
     "name": "facet_shader",
-    "description": "List or generate lightweight Godot 4, Unity, and WGSL shaders.",
+    "description": "List or generate lightweight Godot 4, Unity, Unreal HLSL, and WGSL shaders.",
     "input_schema": {
       "type": "object",
       "properties": {

@@ -202,8 +202,38 @@ fn default_tmp_dir(sub: &str) -> PathBuf {
     std::env::temp_dir().join(sub)
 }
 
+fn cmd_output_text(o: &std::process::Output) -> String {
+    let out = String::from_utf8_lossy(&o.stdout).trim().to_string();
+    if !out.is_empty() {
+        return out;
+    }
+    let err = String::from_utf8_lossy(&o.stderr).trim().to_string();
+    if !err.is_empty() {
+        return format!("{{\"ok\":false,\"err\":\"{}\"}}", json_escape(&err));
+    }
+    format!("{{\"ok\":false,\"err\":\"command exited with status {}\"}}", o.status)
+}
+
+fn find_py_tool(script_name: &str) -> PathBuf {
+    let primary = facetpp_home().join("tools").join(script_name);
+    if primary.is_file() {
+        return primary;
+    }
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            for rel in ["../tools", "../../tools"] {
+                let cand = dir.join(rel).join(script_name);
+                if cand.is_file() {
+                    return cand;
+                }
+            }
+        }
+    }
+    primary
+}
+
 fn run_py_tool(script_name: &str, args: &[&str]) -> io::Result<std::process::Output> {
-    let script = facetpp_home().join("tools").join(script_name);
+    let script = find_py_tool(script_name);
     match Command::new("python3").arg(&script).args(args).output() {
         Ok(o) => Ok(o),
         Err(_) => Command::new("python").arg(&script).args(args).output(),
@@ -546,7 +576,7 @@ fn handle_tool_call(name: &str, args: &JVal) -> (bool, String) {
             }
         }
         "facet_doctor" => match run_py_tool("facet_doctor.py", &[]) {
-            Ok(o) => (!o.status.success(), String::from_utf8_lossy(&o.stdout).trim().to_string()),
+            Ok(o) => (!o.status.success(), cmd_output_text(&o)),
             Err(e) => (true, format!("{{\"ok\":false,\"err\":\"{}\"}}", json_escape(&e.to_string()))),
         },
         "facet_clock_tune" => {
@@ -559,7 +589,7 @@ fn handle_tool_call(name: &str, args: &JVal) -> (bool, String) {
                 argv.push("--dry-run");
             }
             match run_py_tool("facet_clock_tune.py", &argv) {
-                Ok(o) => (!o.status.success(), String::from_utf8_lossy(&o.stdout).trim().to_string()),
+                Ok(o) => (!o.status.success(), cmd_output_text(&o)),
                 Err(e) => (true, format!("{{\"ok\":false,\"err\":\"{}\"}}", json_escape(&e.to_string()))),
             }
         }
@@ -576,7 +606,7 @@ fn handle_tool_call(name: &str, args: &JVal) -> (bool, String) {
                 }
             }
             match run_py_tool("facet_game_opt.py", &argv) {
-                Ok(o) => (!o.status.success(), String::from_utf8_lossy(&o.stdout).trim().to_string()),
+                Ok(o) => (!o.status.success(), cmd_output_text(&o)),
                 Err(e) => (true, format!("{{\"ok\":false,\"err\":\"{}\"}}", json_escape(&e.to_string()))),
             }
         }
@@ -591,7 +621,7 @@ fn handle_tool_call(name: &str, args: &JVal) -> (bool, String) {
             };
             let argv: Vec<&str> = argv_owned.iter().map(|s| s.as_str()).collect();
             match run_py_tool("facet_shader_gen.py", &argv) {
-                Ok(o) => (!o.status.success(), String::from_utf8_lossy(&o.stdout).trim().to_string()),
+                Ok(o) => (!o.status.success(), cmd_output_text(&o)),
                 Err(e) => (true, format!("{{\"ok\":false,\"err\":\"{}\"}}", json_escape(&e.to_string()))),
             }
         }
@@ -613,7 +643,7 @@ fn handle_tool_call(name: &str, args: &JVal) -> (bool, String) {
             }
             let argv: Vec<&str> = argv_owned.iter().map(|s| s.as_str()).collect();
             match run_py_tool("facet_tex_gen.py", &argv) {
-                Ok(o) => (!o.status.success(), String::from_utf8_lossy(&o.stdout).trim().to_string()),
+                Ok(o) => (!o.status.success(), cmd_output_text(&o)),
                 Err(e) => (true, format!("{{\"ok\":false,\"err\":\"{}\"}}", json_escape(&e.to_string()))),
             }
         }
@@ -622,7 +652,7 @@ fn handle_tool_call(name: &str, args: &JVal) -> (bool, String) {
                 return (true, "{\"ok\":false,\"err\":\"missing 'project_dir'\"}".into());
             };
             match run_py_tool("facet_perf_audit.py", &[proj]) {
-                Ok(o) => (!o.status.success(), String::from_utf8_lossy(&o.stdout).trim().to_string()),
+                Ok(o) => (!o.status.success(), cmd_output_text(&o)),
                 Err(e) => (true, format!("{{\"ok\":false,\"err\":\"{}\"}}", json_escape(&e.to_string()))),
             }
         }
@@ -660,7 +690,7 @@ fn handle_tool_call(name: &str, args: &JVal) -> (bool, String) {
             }
             let argv: Vec<&str> = argv_owned.iter().map(|s| s.as_str()).collect();
             match run_py_tool("facet_unreal.py", &argv) {
-                Ok(o) => (!o.status.success(), String::from_utf8_lossy(&o.stdout).trim().to_string()),
+                Ok(o) => (!o.status.success(), cmd_output_text(&o)),
                 Err(e) => (true, format!("{{\"ok\":false,\"err\":\"{}\"}}", json_escape(&e.to_string()))),
             }
         }
@@ -669,7 +699,7 @@ fn handle_tool_call(name: &str, args: &JVal) -> (bool, String) {
             let tmp_out = default_tmp_dir("facetpp_sfx").display().to_string();
             let out_dir = args.get("out_dir").and_then(|v| v.as_str()).unwrap_or(&tmp_out);
             match run_py_tool("facet_sfx_gen.py", &["--pack", pack, "-o", out_dir]) {
-                Ok(o) => (!o.status.success(), String::from_utf8_lossy(&o.stdout).trim().to_string()),
+                Ok(o) => (!o.status.success(), cmd_output_text(&o)),
                 Err(e) => (true, format!("{{\"ok\":false,\"err\":\"{}\"}}", json_escape(&e.to_string()))),
             }
         }
@@ -685,7 +715,7 @@ fn handle_tool_call(name: &str, args: &JVal) -> (bool, String) {
                 .output()
                 .or_else(|_| Command::new("facet-lift").args([path_s, "-o", out_s]).output());
             match cmd {
-                Ok(o) => (!o.status.success(), String::from_utf8_lossy(&o.stdout).trim().to_string()),
+                Ok(o) => (!o.status.success(), cmd_output_text(&o)),
                 Err(e) => (true, format!("{{\"ok\":false,\"err\":\"{}\"}}", json_escape(&e.to_string()))),
             }
         }
@@ -705,7 +735,7 @@ fn handle_tool_call(name: &str, args: &JVal) -> (bool, String) {
             }
             let argv: Vec<&str> = argv_owned.iter().map(|s| s.as_str()).collect();
             match run_py_tool("facet_video_sheet.py", &argv) {
-                Ok(o) => (!o.status.success(), String::from_utf8_lossy(&o.stdout).trim().to_string()),
+                Ok(o) => (!o.status.success(), cmd_output_text(&o)),
                 Err(e) => (true, format!("{{\"ok\":false,\"err\":\"{}\"}}", json_escape(&e.to_string()))),
             }
         }
@@ -718,11 +748,11 @@ fn tools_list_json() -> &'static str {
         "{\"tools\":[",
         "{\"name\":\"facet_capabilities\",\"description\":\"Check installed DCCs and game engines (Blender, Godot, Inkscape, ImageMagick, ffmpeg, GCC, G++, Unity).\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},",
         "{\"name\":\"facet_design_guide\",\"description\":\"Return Facet++ engineering discipline, model-tier guidance (local/fast/frontier), and collision-free swarm coordination rules.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"tier\":{\"type\":\"string\",\"enum\":[\"all\",\"local\",\"fast\",\"frontier\",\"swarm\"]}}}},",
-        "{\"name\":\"facet_compile\",\"description\":\"Compile and validate Facet++ (.gpp) source, returning compact JSON status or deterministic self-repair patches.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"source\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"}}}},",
+        "{\"name\":\"facet_compile\",\"description\":\"Compile and validate Facet++ (.fpp/.gpp) source, returning compact JSON status or deterministic self-repair patches.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"source\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"}}}},",
         "{\"name\":\"facet_draw_2d\",\"description\":\"Compile Facet++ 2D vector drawing opcodes (cv, el, rc, ln, bz, pg, ar, tx, lg) into SVG + Inkscape PNG + facet-vision visual inspection report.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"source\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"},\"name\":{\"type\":\"string\"},\"out_dir\":{\"type\":\"string\"}}}},",
         "{\"name\":\"facet_export_3d\",\"description\":\"Export Facet++ procedural 3D meshes to OBJ + glTF 2.0 + Blender/Godot/Unity/Unreal bridge scripts with topology check.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"source\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"},\"name\":{\"type\":\"string\"},\"engine\":{\"type\":\"string\"},\"out_dir\":{\"type\":\"string\"}}}},",
         "{\"name\":\"facet_blender_run\",\"description\":\"Execute a Blender bpy script headlessly, auto-render 4-angle Workbench contact views (front/right/back/iso), inspect each PNG via facet-vision, and export .blend + .glb.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"bpy_code\":{\"type\":\"string\"},\"script_path\":{\"type\":\"string\"},\"name\":{\"type\":\"string\"},\"out_dir\":{\"type\":\"string\"},\"render_views\":{\"type\":\"boolean\"}}}},",
-        "{\"name\":\"facet_vision_inspect\",\"description\":\"Inspect any image (PNG/PPM/JPG/WebP), 3D mesh (OBJ), or Facet++ scene (.gpp) and return compact V metrics so the AI can see defects in milliseconds.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"frames\":{\"type\":\"integer\"}},\"required\":[\"path\"]}},",
+        "{\"name\":\"facet_vision_inspect\",\"description\":\"Inspect any image (PNG/PPM/JPG/WebP), 3D mesh (OBJ), or Facet++ scene (.fpp/.gpp) and return compact V metrics so the AI can see defects in milliseconds.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"frames\":{\"type\":\"integer\"}},\"required\":[\"path\"]}},",
         "{\"name\":\"facet_doctor\",\"description\":\"Run cross-platform health check on Facet++ v0.1.0 toolchain, DCCs, Python libs, and installed AI skills.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{}}},",
         "{\"name\":\"facet_clock_tune\",\"description\":\"Cross-platform CPU & GPU AC-vs-Battery power status, audit, profiles, or dry-run apply (Linux sysfs/RAPL, macOS pmset, Windows powercfg, BSD sysctl).\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"cmd\":{\"type\":\"string\"},\"profile\":{\"type\":\"string\"}}}},",
         "{\"name\":\"facet_game_opt\",\"description\":\"Cross-platform game optimizer & bug triager (sysinfo, gamemode, find-configs, shader-cache, thermals, launch-opts, config, log, csv, mods).\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"cmd\":{\"type\":\"string\"},\"target\":{\"type\":\"string\"},\"game\":{\"type\":\"string\"}}}},",

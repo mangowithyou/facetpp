@@ -3,12 +3,12 @@
     "type": "function",
     "function": {
       "name": "facet_compile",
-      "description": "Compile and validate Facet++ (.gpp) source, returning compact JSON status or deterministic self-repair patches.",
+      "description": "Compile and validate Facet++ (.fpp/.gpp) source, returning compact JSON status or deterministic self-repair patches.",
       "parameters": {
         "type": "object",
         "properties": {
-          "source": {"type": "string", "description": "Inline .gpp source code."},
-          "path": {"type": "string", "description": "Path to a .gpp file."}
+          "source": {"type": "string", "description": "Inline .fpp/.gpp source code."},
+          "path": {"type": "string", "description": "Path to a .fpp/.gpp file."}
         }
       }
     }
@@ -17,7 +17,7 @@
     "type": "function",
     "function": {
       "name": "facet_vision_inspect",
-      "description": "Inspect any image (PNG/PPM/JPG/WebP), OBJ mesh, or .gpp scene and return compact V metrics.",
+      "description": "Inspect any image (PNG/PPM/JPG/WebP), OBJ mesh, or .fpp/.gpp scene and return compact V metrics.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -82,12 +82,12 @@
     "type": "function",
     "function": {
       "name": "facet_shader",
-      "description": "List or generate lightweight Godot 4, Unity, and WGSL shaders.",
+      "description": "List or generate lightweight Godot 4, Unity, Unreal HLSL, and WGSL shaders.",
       "parameters": {
         "type": "object",
         "properties": {
           "preset": {"type": "string"},
-          "engine": {"type": "string", "enum": ["godot", "unity", "wgsl", "all"]},
+          "engine": {"type": "string", "enum": ["godot", "unity", "unreal", "wgsl", "all"]},
           "out_dir": {"type": "string"}
         }
       }

@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased (main)
+- **MCP stderr propagation, portable tool fallback & adapter sync (`facet-mcp`, `adapters/*.json`):**
+  - `facet-mcp`: added `find_py_tool()` fallback (`FACETPP_HOME/tools` → `<exe_dir>/../tools` → `<exe_dir>/../../tools`) so `target/release/facet-mcp` and unpacked archives find Python tools even before `setup.py` runs; added `cmd_output_text()` across all subprocess tool handlers so non-zero exits surface `stderr`/status JSON instead of empty strings; updated `tools/list` descriptions to `.fpp/.gpp`.
+  - `adapters/openai_tools.json` & `adapters/anthropic_tools.json`: added `"unreal"` to `facet_shader` engine enum/descriptions and updated `.gpp` mentions to `.fpp/.gpp`.
 - **Standalone `unreal` companion lookup & CI regression gates (`facet_unreal.py`, `ci.yml`):**
   - `facet_unreal.py`: added `_find_companion()` fallback (`here/` → `../tools/` → `PATH`) so `audit` and `shader` subcommands work even when `facet-unreal` is installed as a standalone copy inside `bin/`, returning clean JSON error + exit `1` if missing.
   - `.github/workflows/ci.yml`: added cross-OS regression gates for `facet-video-sheet` JSON errors, `facet-game-opt` `<!ENTITY` rejection & RDR2 auto-detect narrowing, and `web/facet-load.js` LEB128/truncation bounds.
