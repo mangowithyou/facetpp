@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased (main)
+- **Web loader bounds, clock-tune udev/NaN, Android APK & installer symlink fixes (`facet-load.js`, `facet_clock_tune.py`, `facet_android.py`, `setup.py`):**
+  - `web/facet-load.js`: added exact `need(n)` byte-bounds checks before every `DataView` read in `decodeGemb()`, rejected `s === 28 && b > 0x0f` LEB128 overflow, removed the off-by-4 `o < u8.length - 4` stmt-loop guard, clamped canvas dimensions (`[1, 8192]`) and `meta.cam.fov` (`[20, 120]`), skipped non-finite entities in `drawWorld()`, and wrapped `state.ws.close()` in `try/catch`.
+  - `facet_clock_tune.py`: fixed broken single-quote shell word-splitting in `_udev_run()` using two-layer double-quote escaping (with newline/NUL rejection and `+` allowed in safe paths like `.facet++`), and rejected non-finite `--pl1-w`/`--pl2-w`/`--thermal-limit`/`--poll` CLI values and RAPL writes.
+  - `facet_android.py`: capped APK Signature Block v2/v3 read size and `AndroidManifest.xml` decompression size at `16 MiB`.
+  - `setup.py`: refused `--uninstall` when `FACETPP_HOME` is a symbolic link.
 - **3D prep zip-symlink & NaN height guards (`facet_3dfind_prep.py`):** rejected symlink entries inside `.zip` archives via `stat.S_ISLNK`, sanitized non-finite/negative `--target-height` (prevents `NameError: nan` inside generated Blender script) and `--max-tris`, and wrapped post-prep contact-sheet assembly in JSON error handling.
 - **Strict C11 `-Werror` unused param/reg fix & atlas I/O guards (`emit.rs`, `facet_atlas.py`):**
   - `emit.rs`: emitted portable ISO C11 `(void)rN;` statements for function parameters and local register declarations in `emit_c11_compute()`, eliminating `-Werror=unused-parameter` / `-Werror=unused-variable` failures on GCC, Clang, and MSVC.

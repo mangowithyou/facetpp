@@ -970,6 +970,9 @@ def main() -> int:
     args = ap.parse_args()
 
     if args.uninstall:
+        if GEM_HOME.is_symlink():
+            print(f"[!] Refusing to uninstall through symlink: {GEM_HOME}", file=sys.stderr)
+            return 1
         if GEM_HOME.exists():
             resolved = GEM_HOME.resolve()
             if resolved == HOME.resolve() or len(resolved.parts) < 3 or (

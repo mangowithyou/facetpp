@@ -91,7 +91,7 @@ def _has_apk_sig_block_v2_v3(apk_path: str) -> tuple[bool, bool]:
                 return False, False
             f.seek(cd_offset - 24)
             block_size = int.from_bytes(f.read(8), "little")
-            if block_size < 24 or cd_offset - block_size - 8 < 0:
+            if block_size < 24 or block_size > 16 * 1024 * 1024 or cd_offset - block_size - 8 < 0:
                 return False, False
             f.seek(cd_offset - block_size)
             data = f.read(block_size - 16)
@@ -141,7 +141,7 @@ def inspect_apk(path: str) -> dict:
                     is_signed = True
                 if zi.compress_type == 0 and zi.file_size >= 5 * 1024 * 1024 and not fn.endswith(".so"):
                     uncompressed_big.append({"file": fn, "mb": round(zi.file_size / (1024 * 1024), 2)})
-                if fn == "AndroidManifest.xml":
+                if fn == "AndroidManifest.xml" and zi.file_size <= 16 * 1024 * 1024:
                     manifest_raw = zf.read(fn)
     except (zipfile.BadZipFile, OSError) as e:
         return {"ok": False, "err": f"invalid APK archive: {e}"}

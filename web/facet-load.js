@@ -10,6 +10,7 @@
     do {
       if (p.i >= u8.length || s > 28) throw new Error("Truncated LEB128 header");
       b = u8[p.i++];
+      if (s === 28 && b > 0x0f) throw new Error("LEB128 overflow");
       v |= (b & 127) << s;
       s += 7;
     } while (b & 128);
@@ -61,49 +62,69 @@
     const nTbl = dv.getUint16(o, true); o += 2;
     const nFn = dv.getUint16(o, true); o += 2;
     o += 4; // bodyLen
+    const need = (n, what) => {
+      if (n < 0 || o + n > u8.length) throw new Error(`Truncated GEMB ${what}`);
+    };
     const rStr = () => {
-      if (o + 2 > u8.length) throw new Error("Truncated GEMB string length");
+      need(2, "string length");
       const l = dv.getUint16(o, true); o += 2;
-      if (o + l > u8.length) throw new Error("Truncated GEMB string body");
+      need(l, "string body");
       const s = td.decode(u8.subarray(o, o + l)); o += l; return s;
     };
     const module = rStr();
+    need(4, "hz");
     const hz = dv.getUint32(o, true); o += 4;
+    need(1, "gpu flag");
     const hasGpu = u8[o++];
-    let gpu = hasGpu ? { backend: u8[o++], w: dv.getUint32(o, true), h: dv.getUint32(o + 4, true) } : null;
-    if (hasGpu) o += 12;
+    let gpu = null;
+    if (hasGpu) {
+      need(13, "gpu header");
+      gpu = { backend: u8[o++], w: dv.getUint32(o, true), h: dv.getUint32(o + 4, true) };
+      o += 12;
+    }
     const strings = [];
-    for (let i = 0; i < nStr; i++) { const id = dv.getUint32(o, true); o += 4; strings.push([id, rStr()]); }
+    for (let i = 0; i < nStr; i++) { need(4, "string id"); const id = dv.getUint32(o, true); o += 4; strings.push([id, rStr()]); }
     const arenas = [];
     for (let i = 0; i < nArena; i++) {
+      need(13, "arena");
       arenas.push({ id: dv.getUint32(o, true), bytes: dv.getUint32(o + 4, true), kind: u8[o + 8] });
       o += 13;
     }
     const tables = [];
     for (let i = 0; i < nTbl; i++) {
+      need(13, "table");
       const id = dv.getUint32(o, true), cap = dv.getUint32(o + 4, true), aid = dv.getUint32(o + 8, true);
       o += 12;
       const nc = u8[o++];
+      need(nc, "table cols");
       const cols = [];
       for (let j = 0; j < nc; j++) cols.push(String.fromCharCode(u8[o++]));
       tables.push({ id, cap, aid, cols });
     }
+    need(2, "mesh count");
     const nMesh = dv.getUint16(o, true); o += 2;
     const meshes = [];
     for (let i = 0; i < nMesh; i++) {
+      need(21, "mesh");
       meshes.push({ id: dv.getUint32(o, true), kind: u8[o + 4], aid: dv.getUint32(o + 5, true) });
       o += 21;
     }
+    need(2, "shader count");
     const nShd = dv.getUint16(o, true); o += 2;
     const shaders = [];
     for (let i = 0; i < nShd; i++) {
+      need(17, "shader");
       shaders.push({ id: dv.getUint32(o, true), kind: u8[o + 4], rough: dv.getInt32(o + 5, true), metal: dv.getInt32(o + 9, true), exp: dv.getInt32(o + 13, true) });
       o += 17;
     }
+    need(2, "light count");
     const nLgt = dv.getUint16(o, true); o += 2;
+    need(nLgt * 21, "lights");
     o += nLgt * 21;
     let cam = { pos: [0, 14, 32], tgt: [0, 2, 0], fov: 60 };
+    need(1, "cam flag");
     if (u8[o++]) {
+      need(36, "cam");
       cam = {
         pos: [dv.getFloat32(o, true), dv.getFloat32(o + 4, true), dv.getFloat32(o + 8, true)],
         tgt: [dv.getFloat32(o + 12, true), dv.getFloat32(o + 16, true), dv.getFloat32(o + 20, true)],
@@ -112,22 +133,29 @@
       o += 36;
     }
     let stream = null;
+    need(1, "stream flag");
     if (u8[o++]) {
+      need(20, "stream");
       stream = { aid: dv.getUint32(o, true), chunk: dv.getInt32(o + 4, true), gridR: dv.getInt32(o + 8, true), lods: dv.getInt32(o + 12, true), vramMb: dv.getInt32(o + 16, true) };
       o += 20;
     }
+    need(2, "batch count");
     const nBatch = dv.getUint16(o, true); o += 2;
+    need(nBatch * 12, "batches");
     o += nBatch * 12;
+    need(4, "stmt count");
     const nStmt = dv.getUint32(o, true); o += 4;
     const spawns = [];
-    for (let i = 0; i < nStmt && o < u8.length - 4; i++) {
+    for (let i = 0; i < nStmt && o < u8.length; i++) {
       const op = rStr();
+      need(1, "arg count");
       const na = u8[o++];
       const args = [];
       for (let j = 0; j < na; j++) {
+        need(1, "arg tag");
         const tag = u8[o++];
-        if (tag === 0) { args.push(Number(dv.getBigInt64(o, true))); o += 8; }
-        else if (tag === 1) { args.push(dv.getFloat64(o, true)); o += 8; }
+        if (tag === 0) { need(8, "i64 arg"); args.push(Number(dv.getBigInt64(o, true))); o += 8; }
+        else if (tag === 1) { need(8, "f64 arg"); args.push(dv.getFloat64(o, true)); o += 8; }
         else { args.push(rStr()); }
       }
       if (op === "ef") spawns.push({ tid: args[0], count: args[1], seed: args[2], mode: args[3] });
@@ -200,8 +228,8 @@
     opts = opts || {};
     const canvas = document.createElement("canvas");
     canvas.style.cssText = "width:100%;height:100%;display:block;border-radius:10px;background:#0c1322;cursor:crosshair";
-    const w = opts.width || el.clientWidth || 560;
-    const h = opts.height || el.clientHeight || 315;
+    const w = Math.max(1, Math.min(8192, Math.floor(Number(opts.width || el.clientWidth) || 560)));
+    const h = Math.max(1, Math.min(8192, Math.floor(Number(opts.height || el.clientHeight) || 315)));
     canvas.width = w; canvas.height = h;
     if (typeof el._facetStop === "function") el._facetStop();
     el.innerHTML = "";
@@ -313,7 +341,8 @@
       const fwd = norm([-cx, 2 - cy, -cz]);
       const right = norm(cross(fwd, [0, 1, 0]));
       const up = cross(right, fwd);
-      const f = 1 / Math.tan((meta.cam.fov * Math.PI) / 360), asp = W / H;
+      const fov = meta.cam && Number.isFinite(meta.cam.fov) ? Math.max(20, Math.min(120, meta.cam.fov)) : 60;
+      const f = 1 / Math.tan((fov * Math.PI) / 360), asp = W / Math.max(1, H);
       const proj = (x, y, z) => {
         const rx = x - cx, ry = y - cy, rz = z - cz;
         const pz = dot([rx, ry, rz], fwd);
@@ -331,6 +360,7 @@
       }
       const list = [];
       for (const e of ents) {
+        if (!Number.isFinite(e.x) || !Number.isFinite(e.y) || !Number.isFinite(e.z)) continue;
         if (e.k === 0 || e.k === 1) {
           e.x += e.vx * dt; e.z += e.vz * dt;
           if (e.z > 30) e.z = -30; if (e.z < -30) e.z = 30;
@@ -368,7 +398,7 @@
       if (typeof requestAnimationFrame === "function") requestAnimationFrame(tick);
     }
     if (typeof requestAnimationFrame === "function") requestAnimationFrame(tick);
-    const info = { meta, wasmInfo, backend, entities: ents.length, stop: () => { state.stopped = true; if (state.ws) state.ws.close(); } };
+    const info = { meta, wasmInfo, backend, entities: ents.length, stop: () => { state.stopped = true; try { if (state.ws) state.ws.close(); } catch (_) {} } };
     el._facetStop = info.stop;
     if (typeof opts.onReady === "function") opts.onReady(info);
     return info;

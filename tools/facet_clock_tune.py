@@ -17,6 +17,7 @@ import dataclasses
 import datetime
 import glob
 import json
+import math
 import os
 import platform
 import re
@@ -613,10 +614,10 @@ def compute_writes(
         pl1_w = pl1_override if pl1_override is not None else (base_pl1 * spec.pl1_ratio if spec.pl1_ratio else None)
         pl2_w = pl2_override if pl2_override is not None else (base_pl2 * spec.pl2_cap_ratio if spec.pl2_cap_ratio else None)
         for rp in topo.rapl_paths:
-            if pl1_w is not None:
+            if pl1_w is not None and math.isfinite(pl1_w):
                 c1 = max(8.0, min(base_pl2, pl1_w))
                 writes.append((f"{rp}/constraint_0_power_limit_uw", str(int(round(c1 * 1e6)))))
-            if pl2_w is not None:
+            if pl2_w is not None and math.isfinite(pl2_w):
                 c2 = max(12.0, min(max(base_pl2, 15.0), pl2_w))
                 writes.append((f"{rp}/constraint_1_power_limit_uw", str(int(round(c2 * 1e6)))))
 
@@ -635,13 +636,22 @@ def _systemd_quote(val: str) -> str:
     return val
 
 
+def _sh_dq(val: str) -> str:
+    return '"' + val.replace("\\", "\\\\").replace('"', '\\"').replace("$", "\\$").replace("`", "\\`") + '"'
+
+
 def _udev_run(script_path: Path, arg: str) -> str:
     p = str(script_path)
-    if any(ch.isspace() or ch in ('"', "\\", "'") for ch in p):
-        cmd = f"{shlex.quote(p)} {shlex.quote(arg)}"
-        esc = cmd.replace("\\", "\\\\").replace('"', '\\"')
-        return f'RUN+="/bin/sh -c \'{esc.replace(chr(39), chr(39) + chr(92) + chr(39) + chr(39))}\'"'
-    return f'RUN+="{p} {arg}"'
+    if any(ch in p or ch in arg for ch in ("\n", "\r", "\x00")):
+        raise ValueError("udev RUN path/arg must not contain newline or NUL bytes")
+    if re.fullmatch(r"[A-Za-z0-9_+./:-]+", p) and re.fullmatch(r"[A-Za-z0-9_+./:-]+", arg):
+        return f'RUN+="{p} {arg}"'
+    sh_cmd = f"{_sh_dq(p)} {_sh_dq(arg)}"
+    # Step 2 (udev extract_first_word) double-quoted argv[2]
+    b_arg = '"' + sh_cmd.replace("\\", "\\\\").replace('"', '\\"') + '"'
+    # Step 1 (udev rules parser) double-quoted RUN+="..."
+    a_str = f"/bin/sh -c {b_arg}".replace("\\", "\\\\").replace('"', '\\"')
+    return f'RUN+="{a_str}"'
 
 
 def apply_profile(
@@ -718,7 +728,7 @@ def run_daemon(args: argparse.Namespace) -> int:
                 res = apply_profile(target, dry_run=args.dry_run, pl1_override=args.pl1_w if pwr["ac_online"] and not throttled else None, pl2_override=args.pl2_w if pwr["ac_online"] else None, gpu_min_override=args.gpu_min, preserve_gpu_min=not args.set_gpu_min, thermal_limit_c=args.thermal_limit)
                 print(json.dumps({"ts": datetime.datetime.now().isoformat(timespec="seconds"), "event": "switch", "power": pwr["power_mode"], "battery_pct": pwr["battery_pct"], "temp_c": pkg_t, "thermal_throttled": throttled, "profile": res["effective_profile"], "summary": res["summary"]}), flush=True)
                 last_profile = target
-            time.sleep(max(0.5, args.poll))
+            time.sleep(max(0.5, args.poll if math.isfinite(args.poll) else 2.0))
     finally:
         if not args.dry_run and topo.is_root and last_profile is not None:
             apply_profile("bat_balanced", dry_run=False, allow_ac_on_battery=True)
@@ -805,6 +815,11 @@ def main() -> int:
     pe.add_argument("--bat-profile", choices=sorted(PROFILES), default="bat_balanced")
     pe.add_argument("--thermal-limit", type=float, default=88.0)
     a = ap.parse_args()
+    for fname in ("pl1_w", "pl2_w", "thermal_limit", "poll"):
+        fv = getattr(a, fname, None)
+        if fv is not None and not math.isfinite(fv):
+            print(json.dumps({"ok": False, "err": f"non-finite --{fname.replace('_', '-')}: {fv}"}), file=sys.stderr)
+            return 2
     os_id = _os_id()
     if a.cmd == "profiles":
         print(json.dumps({k: dataclasses.asdict(v) for k, v in PROFILES.items()}, indent=2)); return 0
