@@ -184,4 +184,27 @@ mod tests {
         assert_eq!(n, 1);
         assert_eq!(out, "a\nc\n");
     }
+
+    #[test]
+    fn test_checker_rejects_negative_and_overflow_counts() {
+        let neg_ecs = "m t 1 1\nA 0 4096 1\nE 0 16 0 -1 p\n";
+        let errs = compile_source("neg_ecs", neg_ecs).unwrap_err();
+        assert!(errs.iter().any(|d| d.err == "E_ARITY"));
+
+        let huge_ffi = "m t 1 1\nF 0 0 i 9999999999\n";
+        let errs = compile_source("huge_ffi", huge_ffi).unwrap_err();
+        assert!(errs.iter().any(|d| d.err == "E_ARITY"));
+
+        let huge_fn = "m t 1 1\nD 0 0 9999999999\nQ\n";
+        let errs = compile_source("huge_fn", huge_fn).unwrap_err();
+        assert!(errs.iter().any(|d| d.err == "E_ARITY"));
+
+        let ovf_alloc = "m t 1 1\nA 0 4096 1\nD 0 0 0\na 0 0 l 9223372036854775807\nQ\n";
+        let errs = compile_source("ovf_alloc", ovf_alloc).unwrap_err();
+        assert!(errs.iter().any(|d| d.err == "E_ARENA_OOB" && d.got.contains("overflow")));
+
+        let ovf_ecs = "m t 1 1\nA 0 4096 1\nE 0 9223372036854775807 0 1 p\n";
+        let errs = compile_source("ovf_ecs", ovf_ecs).unwrap_err();
+        assert!(errs.iter().any(|d| d.err == "E_ARENA_OOB" && d.got.contains("overflow")));
+    }
 }

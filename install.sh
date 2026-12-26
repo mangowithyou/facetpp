@@ -7,7 +7,7 @@ REPO_URL="https://github.com/mangowithyou/facetpp.git"
 SRC_DIR="${FACETPP_SRC:-$HOME/.facetpp-src}"
 
 SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" 2>/dev/null && pwd || pwd)"
-if [ -f "$SCRIPT_DIR/setup.py" ]; then
+if [ -f "$SCRIPT_DIR/setup.py" ] && [ -d "$SCRIPT_DIR/crates/facetc" ]; then
   ROOT="$SCRIPT_DIR"
 else
   if ! command -v git >/dev/null 2>&1; then

@@ -244,19 +244,20 @@ pub fn check_and_build(file: &str, stmts: Vec<RawStmt>) -> Result<Program, Vec<D
                 let tid = s.args[0].as_i64().unwrap_or(-1);
                 let cap = s.args[1].as_i64().unwrap_or(0);
                 let aid = s.args[2].as_i64().unwrap_or(-1);
-                let ncols = s.args[3].as_i64().unwrap_or(0) as usize;
-                if s.args.len() != 4 + ncols {
+                let ncols_i = s.args[3].as_i64().unwrap_or(-1);
+                if ncols_i < 0 || (ncols_i as usize) != s.args.len() - 4 {
                     diags.push(diag_err(
                         file,
                         s,
                         "E_ARITY",
                         vec![("table".into(), tid)],
                         format!("cols={}", s.args.len() - 4),
-                        format!("cols={}", ncols),
+                        format!("cols={}", ncols_i),
                         None,
                     ));
                     continue;
                 }
+                let ncols = ncols_i as usize;
                 let mut cols = Vec::with_capacity(ncols);
                 for c_atom in &s.args[4..] {
                     if let Some(cs) = c_atom.as_str_like() {
@@ -299,8 +300,20 @@ pub fn check_and_build(file: &str, stmts: Vec<RawStmt>) -> Result<Program, Vec<D
                     .and_then(Ty::from_code)
                     .or_else(|| if s.args[2].as_i64() == Some(0) { Some(Ty::Void) } else { None })
                     .unwrap_or(Ty::Void);
-                let argc = s.args[3].as_i64().unwrap_or(0) as usize;
-                let mut params = Vec::with_capacity(argc);
+                let argc_i = s.args[3].as_i64().unwrap_or(-1);
+                if argc_i < 0 || (argc_i as usize) != s.args.len() - 4 {
+                    diags.push(diag_err(
+                        file,
+                        s,
+                        "E_ARITY",
+                        vec![("ffi".into(), fid as i64)],
+                        format!("argc={}", s.args.len() - 4),
+                        format!("argc={}", argc_i),
+                        None,
+                    ));
+                    continue;
+                }
+                let mut params = Vec::with_capacity(s.args.len() - 4);
                 for p in s.args.iter().skip(4) {
                     if let Some(t) = p.as_str_like().and_then(Ty::from_code) {
                         params.push(t);
@@ -324,8 +337,20 @@ pub fn check_and_build(file: &str, stmts: Vec<RawStmt>) -> Result<Program, Vec<D
                     .and_then(Ty::from_code)
                     .or_else(|| if s.args[1].as_i64() == Some(0) { Some(Ty::Void) } else { None })
                     .unwrap_or(Ty::Void);
-                let argc = s.args[2].as_i64().unwrap_or(0) as usize;
-                let mut params = Vec::with_capacity(argc);
+                let argc_i = s.args[2].as_i64().unwrap_or(-1);
+                if argc_i < 0 || (argc_i as usize) != s.args.len() - 3 {
+                    diags.push(diag_err(
+                        file,
+                        s,
+                        "E_ARITY",
+                        vec![("fn".into(), fid as i64)],
+                        format!("argc={}", s.args.len() - 3),
+                        format!("argc={}", argc_i),
+                        None,
+                    ));
+                    continue;
+                }
+                let mut params = Vec::with_capacity(s.args.len() - 3);
                 for p in s.args.iter().skip(3) {
                     if let Some(t) = p.as_str_like().and_then(Ty::from_code) {
                         params.push(t);
@@ -452,10 +477,14 @@ pub fn check_and_build(file: &str, stmts: Vec<RawStmt>) -> Result<Program, Vec<D
                 .iter()
                 .filter_map(|&c| col_type(c).map(|ty| ty.byte_size()))
                 .sum();
-            let need = row_bytes.saturating_mul(t.cap);
-            let used = arena_used.entry(t.arena_id).or_insert(0);
-            if *used + need > a.bytes {
-                let target_bytes = ((*used + need) + 4095) & !4095;
+            let total_need = row_bytes
+                .checked_mul(t.cap)
+                .and_then(|need| {
+                    let used = arena_used.entry(t.arena_id).or_insert(0);
+                    used.checked_add(need)
+                });
+            if total_need.map_or(true, |tot| tot > a.bytes) {
+                let target_bytes = total_need.and_then(|tot| tot.checked_add(4095)).map(|tot| tot & !4095);
                 diags.push(Diagnostic {
                     err: "E_ARENA_OOB".into(),
                     sev: "error".into(),
@@ -466,18 +495,18 @@ pub fn check_and_build(file: &str, stmts: Vec<RawStmt>) -> Result<Program, Vec<D
                     byte: 0,
                     op: "E".into(),
                     id_kv: vec![("arena".into(), t.arena_id as i64), ("table".into(), t.id as i64)],
-                    got: format!("need={}", *used + need),
+                    got: total_need.map(|n| format!("need={}", n)).unwrap_or_else(|| "need=overflow".into()),
                     want: format!("bytes>={}", a.bytes),
-                    patch: Some(Patch {
+                    patch: target_bytes.map(|tb| Patch {
                         kind: "replace_line".into(),
                         line: a.line,
                         old: format!("A {} {} {}", a.id, a.bytes, a.kind),
-                        new: format!("A {} {} {}", a.id, target_bytes, a.kind),
+                        new: format!("A {} {} {}", a.id, tb, a.kind),
                         why: format!("grow arena {} to fit ECS table {}", a.id, t.id),
                     }),
                 });
-            } else {
-                *used += need;
+            } else if let Some(tot) = total_need {
+                arena_used.insert(t.arena_id, tot);
             }
         } else {
             diags.push(Diagnostic {
@@ -692,16 +721,24 @@ pub fn check_and_build(file: &str, stmts: Vec<RawStmt>) -> Result<Program, Vec<D
                     }
                 };
                 if let Some(a) = arena_map.get(&aid) {
-                    let need = (ty.byte_size() * cnt.max(0) as usize + 15) & !15;
+                    let need_opt = (cnt >= 0)
+                        .then(|| cnt as usize)
+                        .and_then(|n| ty.byte_size().checked_mul(n))
+                        .and_then(|b| b.checked_add(15))
+                        .map(|b| b & !15);
                     let used = arena_used.entry(aid).or_insert(0);
-                    if cnt <= 0 || *used + need > a.bytes {
+                    let tot_opt = need_opt.and_then(|n| used.checked_add(n));
+                    if cnt <= 0 || tot_opt.map_or(true, |tot| tot > a.bytes) {
                         let new_cnt = ((a.bytes.saturating_sub(*used)) / ty.byte_size().max(1)).max(1);
+                        let got_str = need_opt
+                            .map(|n| format!("need={} avail={}", n, a.bytes.saturating_sub(*used)))
+                            .unwrap_or_else(|| format!("need=overflow avail={}", a.bytes.saturating_sub(*used)));
                         diags.push(diag_err(
                             file,
                             s,
                             "E_ARENA_OOB",
                             vec![("arena".into(), aid as i64), ("reg".into(), dst as i64)],
-                            format!("need={} avail={}", need, a.bytes.saturating_sub(*used)),
+                            got_str,
                             format!("bytes<={}", a.bytes),
                             Some(Patch {
                                 kind: "replace_line".into(),
@@ -711,8 +748,8 @@ pub fn check_and_build(file: &str, stmts: Vec<RawStmt>) -> Result<Program, Vec<D
                                 why: "clamp allocation count to remaining arena capacity".into(),
                             }),
                         ));
-                    } else {
-                        *used += need;
+                    } else if let Some(tot) = tot_opt {
+                        *used = tot;
                     }
                     let ep = arena_epoch.get(&aid).copied().unwrap_or(0);
                     regs.insert(
@@ -1415,19 +1452,20 @@ pub fn check_and_build(file: &str, stmts: Vec<RawStmt>) -> Result<Program, Vec<D
                 }
                 let dst = s.args[0].as_i64().unwrap_or(0) as u32;
                 let fid = s.args[1].as_i64().unwrap_or(0) as u32;
-                let argc = s.args[2].as_i64().unwrap_or(0) as usize;
+                let argc_i = s.args[2].as_i64().unwrap_or(-1);
                 if let Some((ret, params)) = fn_sigs.get(&fid) {
-                    if argc != params.len() || s.args.len() != 3 + argc {
+                    if argc_i < 0 || (argc_i as usize) != params.len() || (argc_i as usize) != s.args.len() - 3 {
                         diags.push(diag_err(
                             file,
                             s,
                             "E_ARITY",
                             vec![("fn".into(), fid as i64)],
-                            format!("argc={}", argc),
+                            format!("argc={}", argc_i),
                             format!("argc={}", params.len()),
                             None,
                         ));
                     } else {
+                        let argc = argc_i as usize;
                         for i in 0..argc {
                             let ar = s.args[3 + i].as_i64().unwrap_or(0) as u32;
                             if let Some(ai) = check_reg_live(ar, s, &regs, &arena_epoch, &mut diags) {

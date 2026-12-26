@@ -248,7 +248,12 @@ def main() -> int:
 
     a = ap.parse_args()
     if a.cmd == "scaffold":
-        print(json.dumps(scaffold(a.name, a.out_dir, a.ue, a.profile, engine_ver=a.engine_ver), indent=2))
+        try:
+            res = scaffold(a.name, a.out_dir, a.ue, a.profile, engine_ver=a.engine_ver)
+        except OSError as e:
+            print(json.dumps({"ok": False, "err": str(e)}, indent=2))
+            return 1
+        print(json.dumps(res, indent=2))
         return 0
     if a.cmd == "cvars":
         print(render_ini_cvars(a.ue, a.profile))

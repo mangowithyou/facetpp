@@ -8,7 +8,7 @@ $ErrorActionPreference = "Stop"
 $RepoUrl = "https://github.com/mangowithyou/facetpp.git"
 $SrcDir = if ($env:FACETPP_SRC) { $env:FACETPP_SRC } else { Join-Path $HOME ".facetpp-src" }
 
-if ($PSScriptRoot -and (Test-Path (Join-Path $PSScriptRoot "setup.py"))) {
+if ($PSScriptRoot -and (Test-Path (Join-Path $PSScriptRoot "setup.py")) -and (Test-Path (Join-Path $PSScriptRoot "crates\facetc"))) {
   $Root = $PSScriptRoot
 } else {
   if (-not (Get-Command git -ErrorAction SilentlyContinue)) {

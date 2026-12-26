@@ -1,4 +1,4 @@
-"""gem_rig_kit.py — Clean, Predictable Blender 5.3 Self-Rigging & Animation Kit.
+"""facet_rig_kit.py — Clean, Predictable Blender 5.3 Self-Rigging & Animation Kit.
 Builds canonical humanoid rigs, FPS first-person arms+hands gripping a weapon socket
 (no floating guns!), automatic weights with safe fallback, and named Action clips
 ready for Godot 4.7 / Unity / Unreal glTF export.
@@ -10,6 +10,8 @@ from mathutils import Vector, Euler
 
 
 def _mesh_bounds(objs):
+    if not objs:
+        raise ValueError("no meshes supplied for rigging")
     mn = Vector((1e9, 1e9, 1e9))
     mx = Vector((-1e9, -1e9, -1e9))
     for o in objs:
@@ -168,7 +170,7 @@ def build_fps_arms_rig(sleeve_mat=None, glove_mat=None, skin_mat=None):
     parts.extend([r_sleeve, r_cuff, r_hand, l_sleeve, l_cuff, l_hand])
 
     for o in parts:
-        sd = o.modifiers.new("GemSubsurf", 'SUBSURF')
+        sd = o.modifiers.new("FacetSubsurf", 'SUBSURF')
         sd.levels = 1; sd.render_levels = 1
 
     # Build canonical FPS viewmodel armature with WeaponSocket_R & MagSocket_L
