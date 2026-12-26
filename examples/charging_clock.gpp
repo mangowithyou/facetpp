@@ -1,0 +1,19 @@
+m charging_clock_hud 1 16
+S 0 "FRI, DEC 25"
+S 1 "14:37"
+S 2 "USB-PD · AC FULL"
+S 3 "100%"
+cv 640 360 000000
+lg 0 0 640 360 02050c 071411
+el 320 180 142 142 060a10 1a2433 10
+ar 320 180 142 -90 359 2ed573 10
+el 320 180 120 120 none 122230 1.5
+tx 320 116 14 9ea4b3 middle 0
+tx 320 176 66 f5f6fa middle 1
+tx 320 232 24 2ed573 middle 3
+tx 320 340 13 6e7789 middle 2
+rc 28 24 128 32 16 101824 28384e 1.2
+tx 92 40 12 38bdf8 middle "GEM++"
+rc 484 24 128 32 16 0f261d 2ed573 1.2
+tx 548 40 12 2ed573 middle "AC FULL"
+sv 0

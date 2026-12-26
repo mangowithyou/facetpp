@@ -1,0 +1,10 @@
+# Changelog
+
+## v0.1.0 — 2026-12-26
+- **Initial public release of Facet++ (`https://github.com/mangowithyou/facetpp`)** — zero-dependency Rust core (`facetc`, `facet-vision`, `facet-lift`, `facet-ipc`, `facet-mcp`), universal AI skill (`facetpp`), LLM adapters, and cross-platform installer (`setup.py`, POSIX `install.sh`, Windows `install.ps1`).
+- **100% Legacy Gem++ Compatibility:** supports `.gpp` alongside `.fpp`, preserves `.gemb`/`.gwasm` binary formats & `"gempp.gemb"` WASM section, keeps `gem_rt.h` (forwarded by `facet_rt.h`), accepts `GEMPP_HOME` fallback, installs legacy `gemc`/`gem-*` CLI aliases, and dispatches legacy `gem_*` MCP tool calls automatically.
+- **Cross-OS CPU/GPU power tuning & game diagnostics:** Linux (`sysfs`/RAPL/DRM + thermal hysteresis), macOS (`pmset`/`sysctl`), Windows (`powercfg`/CIM/native config & DX caches), and OpenBSD/FreeBSD/NetBSD (`sysctl`/`apm`/`powerd`).
+- **Unreal Engine 4 & 5 support (zero download required):** `facet-unreal` (`scaffold`, `cvars`, `audit`, `shader`), UE4/UE5 auditing inside `facet-perf-audit`, `.usf` HLSL shaders (`--engine unreal`), C++ `BreakableProp.{h,cpp}` templates, and `unreal_engine_guide.md`.
+- **17-tool MCP server (`facet-mcp`) & synced adapters:** includes `facet_video_sheet` (3–5 FPS timestamped contact sheets unless the AI supports native video input directly), `facet_unreal`, `facet_perf_audit`, `facet_sfx_gen`, `facet_lift`, and `facet_design_guide` (`tier`: `local`|`fast`|`frontier`|`swarm`|`all`).
+- **Engineering discipline, model tiers & swarm safety:** no cutting corners (guessing is cutting corners), verify both success and impossibility, honesty over silent substitutions, and 8-rule collision-free swarm coordination.
+- **23 prebuilt release assets:** `.deb` (`amd64`, `arm64`, `i386`, `armhf`), `.rpm` (`x86_64`, `aarch64`), `.AppImage` (`x86_64`), Windows Inno Setup `.exe` (`x86_64`, `arm64`, `x86`), macOS `.pkg` (`arm64`, `x86_64`), 10 portable `.tar.gz`/`.zip` archives, and `SHA256SUMS.txt`.

@@ -1,0 +1,21 @@
+# Facet++
+
+> Cross-platform, zero-dependency AI-native programming language (`.gpp` → `.gemb` / `.gwasm` / C11 / WGSL / GLSL / SVG) with deterministic execution, self-healing JSON diagnostics, headless visual verification, 3–5 FPS video contact sheets, UE4/UE5 + Godot + Unity tooling, an MCP server (17 tools), and universal AI coding agent skills.
+
+Repository: https://github.com/mangowithyou/facetpp
+License: MIT
+Platforms: Linux, macOS, Windows, OpenBSD, FreeBSD, NetBSD, Solaris/illumos, WSL, Android/Termux.
+
+## Core Language & Docs
+- [README](README.md): Overview, one-command installer, supported AI apps, and usage.
+- [Language Specification](spec/FACETPP_SPEC.md): Complete `.gpp` grammar, opcodes, capability bits, and binary formats.
+- [Engineering Skill](skill/facetpp/SKILL.md): Concise agent workflow and tool-routing instructions.
+- [Universal System Prompt](adapters/SYSTEM_PROMPT.md): Drop-in prompt for any cloud or local LLM.
+- [OpenAI Tool Schema](adapters/openai_tools.json): Function-calling JSON definitions for OpenAI / ChatGPT / compatible APIs.
+- [Anthropic Tool Schema](adapters/anthropic_tools.json): Tool-use JSON definitions for Claude Messages API.
+- [Ollama Modelfile](adapters/Modelfile.facetpp): Local LLM setup (`ollama create facetpp -f adapters/Modelfile.facetpp`).
+
+## Quick Install
+- POSIX (Linux / macOS / OpenBSD / FreeBSD / NetBSD / Termux): `curl -fsSL https://raw.githubusercontent.com/mangowithyou/facetpp/main/install.sh | sh`
+- Windows (PowerShell): `irm https://raw.githubusercontent.com/mangowithyou/facetpp/main/install.ps1 | iex`
+- Local clone: `python3 setup.py`

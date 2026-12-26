@@ -1,0 +1,242 @@
+[
+  {
+    "type": "function",
+    "function": {
+      "name": "facet_compile",
+      "description": "Compile and validate Facet++ (.gpp) source, returning compact JSON status or deterministic self-repair patches.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "source": {"type": "string", "description": "Inline .gpp source code."},
+          "path": {"type": "string", "description": "Path to a .gpp file."}
+        }
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "facet_vision_inspect",
+      "description": "Inspect any image (PNG/PPM/JPG/WebP), OBJ mesh, or .gpp scene and return compact V metrics.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "path": {"type": "string"},
+          "frames": {"type": "integer"}
+        },
+        "required": ["path"]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "facet_draw_2d",
+      "description": "Compile Facet++ 2D vector opcodes into SVG, optional PNG, and visual metrics.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "source": {"type": "string"},
+          "path": {"type": "string"},
+          "name": {"type": "string"},
+          "out_dir": {"type": "string"}
+        }
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "facet_export_3d",
+      "description": "Export Facet++ procedural 3D meshes to OBJ, glTF 2.0, and Blender/Godot/Unity/Unreal bridges.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "source": {"type": "string"},
+          "path": {"type": "string"},
+          "name": {"type": "string"},
+          "engine": {"type": "string", "enum": ["all", "blender", "godot", "unity", "unreal"]},
+          "out_dir": {"type": "string"}
+        }
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "facet_blender_run",
+      "description": "Run a headless Blender bpy script with multi-angle renders, vision inspection, and .glb export.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "bpy_code": {"type": "string"},
+          "script_path": {"type": "string"},
+          "name": {"type": "string"},
+          "out_dir": {"type": "string"},
+          "render_views": {"type": "boolean"}
+        }
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "facet_shader",
+      "description": "List or generate lightweight Godot 4, Unity, and WGSL shaders.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "preset": {"type": "string"},
+          "engine": {"type": "string", "enum": ["godot", "unity", "wgsl", "all"]},
+          "out_dir": {"type": "string"}
+        }
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "facet_tex_gen",
+      "description": "List or generate 16 tileable PBR texture sets (albedo/roughness/normal/ORM).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "preset": {"type": "string"},
+          "name": {"type": "string"},
+          "color": {"type": "string"},
+          "size": {"type": "integer"},
+          "out_dir": {"type": "string"}
+        }
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "facet_game_opt",
+      "description": "Universal bug fixing & PC performance diagnostics (read-only logs, configs, CSVs, mem-tune).",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "cmd": {"type": "string"},
+          "target": {"type": "string"},
+          "game": {"type": "string"}
+        }
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "facet_clock_tune",
+      "description": "Read-only Linux Intel/AMD CPU & GPU AC-vs-battery power audit, profiles, or dry-run apply.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "cmd": {"type": "string"},
+          "profile": {"type": "string"}
+        }
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "facet_capabilities",
+      "description": "Check installed DCCs and compilers on the host machine.",
+      "parameters": {"type": "object", "properties": {}}
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "facet_design_guide",
+      "description": "Return Facet++ engineering discipline, model-tier guidance (local/fast/frontier), and collision-free swarm coordination rules.",
+      "parameters": {
+        "type": "object",
+        "properties": {"tier": {"type": "string", "enum": ["all", "local", "fast", "frontier", "swarm"]}}
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "facet_doctor",
+      "description": "Run a cross-platform health check on the Facet++ toolchain and installed AI skills.",
+      "parameters": {"type": "object", "properties": {}}
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "facet_perf_audit",
+      "description": "Static bloat, shader, VRAM, Tick()/Update(), and physics audit for Godot 4, Unity, UE4, and UE5 projects.",
+      "parameters": {
+        "type": "object",
+        "properties": {"project_dir": {"type": "string"}},
+        "required": ["project_dir"]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "facet_unreal",
+      "description": "Zero-download Unreal Engine 4 & 5 helper: scaffold (.uproject/INI/C++/USF), cvars, audit, or HLSL shader snippet.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "cmd": {"type": "string", "enum": ["scaffold", "cvars", "audit", "shader"]},
+          "name": {"type": "string"},
+          "ue": {"type": "string", "enum": ["4", "5"]},
+          "profile": {"type": "string", "enum": ["zero-bloat", "balanced", "high"]},
+          "project_dir": {"type": "string"},
+          "preset": {"type": "string"},
+          "out_dir": {"type": "string"}
+        }
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "facet_sfx_gen",
+      "description": "Generate 48 kHz 16-bit stereo WAV procedural SFX packs.",
+      "parameters": {
+        "type": "object",
+        "properties": {"pack": {"type": "string"}, "out_dir": {"type": "string"}}
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "facet_lift",
+      "description": "Transpile JS/Three.js, Python, GDScript, C#, or Blender bpy snippets into canonical Facet++ (.gpp).",
+      "parameters": {
+        "type": "object",
+        "properties": {"path": {"type": "string"}, "out_path": {"type": "string"}},
+        "required": ["path"]
+      }
+    }
+  },
+  {
+    "type": "function",
+    "function": {
+      "name": "facet_video_sheet",
+      "description": "Generate 3-5 FPS timestamped contact sheets (spreadsheets) from a video or frame directory for non-native-video AI inspection. Skip only when the AI can watch video directly.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "input": {"type": "string"},
+          "out_dir": {"type": "string"},
+          "fps": {"type": "integer", "minimum": 3, "maximum": 5},
+          "cols": {"type": "integer"},
+          "rows": {"type": "integer"},
+          "tile_w": {"type": "integer"}
+        },
+        "required": ["input"]
+      }
+    }
+  }
+]

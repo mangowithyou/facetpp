@@ -1,0 +1,37 @@
+m chiikawa_2d 1 17
+S 0 "chiikawa_2d.svg"
+cv 512 512 fbf7ef
+el 256 438 118 20 e6dfd1 none 0
+el 214 416 26 18 ffffff 231e1b 5
+el 298 416 26 18 ffffff 231e1b 5
+el 168 340 24 22 ffffff 231e1b 5
+el 344 340 24 22 ffffff 231e1b 5
+el 256 350 92 78 ffffff 231e1b 5
+el 182 128 32 30 ffffff 231e1b 5
+el 330 128 32 30 ffffff 231e1b 5
+el 256 226 138 114 ffffff 231e1b 5
+el 256 334 86 68 ffffff none 0
+el 182 132 25 23 ffffff none 0
+el 330 132 25 23 ffffff none 0
+el 168 340 18 16 ffffff none 0
+el 344 340 18 16 ffffff none 0
+el 180 258 26 16 f7bfd0 none 0
+el 332 258 26 16 f7bfd0 none 0
+ln 168 264 174 252 ea9ab4 2
+ln 180 265 186 252 ea9ab4 2
+ln 192 264 196 253 ea9ab4 2
+ln 318 264 322 253 ea9ab4 2
+ln 330 265 335 252 ea9ab4 2
+ln 342 264 346 253 ea9ab4 2
+el 206 232 10 12 231e1b none 0
+el 306 232 10 12 231e1b none 0
+el 203 228 3 3 ffffff none 0
+el 303 228 3 3 ffffff none 0
+bz 238 258 247 274 256 258 none 231e1b 4
+bz 256 258 265 274 274 258 none 231e1b 4
+bz 248 282 256 286 264 282 none 231e1b 3
+bz 194 206 206 198 218 205 none 231e1b 3
+bz 294 205 306 198 318 206 none 231e1b 3
+el 204 398 18 12 ffffff none 0
+el 308 398 18 12 ffffff none 0
+sv 0

@@ -1,0 +1,191 @@
+[
+  {
+    "name": "facet_compile",
+    "description": "Compile and validate Facet++ (.gpp) source, returning compact JSON status or deterministic self-repair patches.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "source": {"type": "string"},
+        "path": {"type": "string"}
+      }
+    }
+  },
+  {
+    "name": "facet_vision_inspect",
+    "description": "Inspect any image (PNG/PPM/JPG/WebP), OBJ mesh, or .gpp scene and return compact V metrics.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "path": {"type": "string"},
+        "frames": {"type": "integer"}
+      },
+      "required": ["path"]
+    }
+  },
+  {
+    "name": "facet_draw_2d",
+    "description": "Compile Facet++ 2D vector opcodes into SVG, optional PNG, and visual metrics.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "source": {"type": "string"},
+        "path": {"type": "string"},
+        "name": {"type": "string"},
+        "out_dir": {"type": "string"}
+      }
+    }
+  },
+  {
+    "name": "facet_export_3d",
+    "description": "Export Facet++ procedural 3D meshes to OBJ, glTF 2.0, and Blender/Godot/Unity/Unreal bridges.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "source": {"type": "string"},
+        "path": {"type": "string"},
+        "name": {"type": "string"},
+        "engine": {"type": "string"},
+        "out_dir": {"type": "string"}
+      }
+    }
+  },
+  {
+    "name": "facet_blender_run",
+    "description": "Run a headless Blender bpy script with multi-angle renders, vision inspection, and .glb export.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "bpy_code": {"type": "string"},
+        "script_path": {"type": "string"},
+        "name": {"type": "string"},
+        "out_dir": {"type": "string"},
+        "render_views": {"type": "boolean"}
+      }
+    }
+  },
+  {
+    "name": "facet_shader",
+    "description": "List or generate lightweight Godot 4, Unity, and WGSL shaders.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "preset": {"type": "string"},
+        "engine": {"type": "string"},
+        "out_dir": {"type": "string"}
+      }
+    }
+  },
+  {
+    "name": "facet_tex_gen",
+    "description": "List or generate 16 tileable PBR texture sets (albedo/roughness/normal/ORM).",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "preset": {"type": "string"},
+        "name": {"type": "string"},
+        "color": {"type": "string"},
+        "size": {"type": "integer"},
+        "out_dir": {"type": "string"}
+      }
+    }
+  },
+  {
+    "name": "facet_game_opt",
+    "description": "Universal bug fixing & PC performance diagnostics (read-only logs, configs, CSVs, mem-tune).",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "cmd": {"type": "string"},
+        "target": {"type": "string"},
+        "game": {"type": "string"}
+      }
+    }
+  },
+  {
+    "name": "facet_clock_tune",
+    "description": "Read-only Linux Intel/AMD CPU & GPU AC-vs-battery power audit, profiles, or dry-run apply.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "cmd": {"type": "string"},
+        "profile": {"type": "string"}
+      }
+    }
+  },
+  {
+    "name": "facet_capabilities",
+    "description": "Check installed DCCs and compilers on the host machine.",
+    "input_schema": {"type": "object", "properties": {}}
+  },
+  {
+    "name": "facet_design_guide",
+    "description": "Return Facet++ engineering discipline, model-tier guidance (local/fast/frontier), and collision-free swarm coordination rules.",
+    "input_schema": {
+      "type": "object",
+      "properties": {"tier": {"type": "string", "enum": ["all", "local", "fast", "frontier", "swarm"]}}
+    }
+  },
+  {
+    "name": "facet_doctor",
+    "description": "Run a cross-platform health check on the Facet++ toolchain and installed AI skills.",
+    "input_schema": {"type": "object", "properties": {}}
+  },
+  {
+    "name": "facet_perf_audit",
+    "description": "Static bloat, shader, VRAM, Tick()/Update(), and physics audit for Godot 4, Unity, UE4, and UE5 projects.",
+    "input_schema": {
+      "type": "object",
+      "properties": {"project_dir": {"type": "string"}},
+      "required": ["project_dir"]
+    }
+  },
+  {
+    "name": "facet_unreal",
+    "description": "Zero-download Unreal Engine 4 & 5 helper: scaffold (.uproject/INI/C++/USF), cvars, audit, or HLSL shader snippet.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "cmd": {"type": "string"},
+        "name": {"type": "string"},
+        "ue": {"type": "string"},
+        "profile": {"type": "string"},
+        "project_dir": {"type": "string"},
+        "preset": {"type": "string"},
+        "out_dir": {"type": "string"}
+      }
+    }
+  },
+  {
+    "name": "facet_sfx_gen",
+    "description": "Generate 48 kHz 16-bit stereo WAV procedural SFX packs.",
+    "input_schema": {
+      "type": "object",
+      "properties": {"pack": {"type": "string"}, "out_dir": {"type": "string"}}
+    }
+  },
+  {
+    "name": "facet_lift",
+    "description": "Transpile JS/Three.js, Python, GDScript, C#, or Blender bpy snippets into canonical Facet++ (.gpp).",
+    "input_schema": {
+      "type": "object",
+      "properties": {"path": {"type": "string"}, "out_path": {"type": "string"}},
+      "required": ["path"]
+    }
+  },
+  {
+    "name": "facet_video_sheet",
+    "description": "Generate 3-5 FPS timestamped contact sheets (spreadsheets) from a video or frame directory for non-native-video AI inspection. Skip only when the AI can watch video directly.",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "input": {"type": "string"},
+        "out_dir": {"type": "string"},
+        "fps": {"type": "integer"},
+        "cols": {"type": "integer"},
+        "rows": {"type": "integer"},
+        "tile_w": {"type": "integer"}
+      },
+      "required": ["input"]
+    }
+  }
+]

@@ -1,0 +1,401 @@
+use crate::ast::Program;
+use crate::base64_encode;
+use crate::vision::MeshData;
+use std::fmt::Write as _;
+
+fn fmt_color(hex: &str) -> String {
+    let h = hex.trim();
+    if h == "none" || h == "-" {
+        "none".into()
+    } else if h.starts_with('#') {
+        h.to_string()
+    } else {
+        format!("#{}", h)
+    }
+}
+
+/// Compile Facet++ v0.2/v0.5 2D vector opcodes (`cv`, `el`, `rc`, `ln`, `bz`, `pg`, `ar`, `tx`, `lg`) into standalone SVG.
+pub fn emit_svg_from_program(prog: &Program) -> Option<String> {
+    let mut has_cv = false;
+    let mut w = 512i64;
+    let mut h = 512i64;
+    let mut bg = String::from("ffffff");
+    let mut defs = String::new();
+    let mut body = String::new();
+    let mut grad_idx = 0usize;
+
+    for s in &prog.stmts {
+        match s.op.as_str() {
+            "cv" if s.args.len() == 3 => {
+                has_cv = true;
+                w = s.args[0].as_i64().unwrap_or(512).max(16);
+                h = s.args[1].as_i64().unwrap_or(512).max(16);
+                bg = s.args[2].as_str_like().unwrap_or("ffffff").to_string();
+            }
+            "el" if s.args.len() == 7 => {
+                let cx = s.args[0].as_f64().unwrap_or(0.0);
+                let cy = s.args[1].as_f64().unwrap_or(0.0);
+                let rx = s.args[2].as_f64().unwrap_or(10.0);
+                let ry = s.args[3].as_f64().unwrap_or(10.0);
+                let fill = fmt_color(s.args[4].as_str_like().unwrap_or("none"));
+                let stroke = fmt_color(s.args[5].as_str_like().unwrap_or("none"));
+                let sw = s.args[6].as_f64().unwrap_or(0.0);
+                let _ = writeln!(
+                    body,
+                    "  <ellipse cx=\"{:.2}\" cy=\"{:.2}\" rx=\"{:.2}\" ry=\"{:.2}\" fill=\"{}\" stroke=\"{}\" stroke-width=\"{:.2}\"/>",
+                    cx, cy, rx, ry, fill, stroke, sw
+                );
+            }
+            "rc" if s.args.len() == 8 => {
+                let x = s.args[0].as_f64().unwrap_or(0.0);
+                let y = s.args[1].as_f64().unwrap_or(0.0);
+                let rw = s.args[2].as_f64().unwrap_or(10.0);
+                let rh = s.args[3].as_f64().unwrap_or(10.0);
+                let r = s.args[4].as_f64().unwrap_or(0.0);
+                let fill = fmt_color(s.args[5].as_str_like().unwrap_or("none"));
+                let stroke = fmt_color(s.args[6].as_str_like().unwrap_or("none"));
+                let sw = s.args[7].as_f64().unwrap_or(0.0);
+                let _ = writeln!(
+                    body,
+                    "  <rect x=\"{:.2}\" y=\"{:.2}\" width=\"{:.2}\" height=\"{:.2}\" rx=\"{:.2}\" ry=\"{:.2}\" fill=\"{}\" stroke=\"{}\" stroke-width=\"{:.2}\"/>",
+                    x, y, rw, rh, r, r, fill, stroke, sw
+                );
+            }
+            "ln" if s.args.len() == 6 => {
+                let x0 = s.args[0].as_f64().unwrap_or(0.0);
+                let y0 = s.args[1].as_f64().unwrap_or(0.0);
+                let x1 = s.args[2].as_f64().unwrap_or(0.0);
+                let y1 = s.args[3].as_f64().unwrap_or(0.0);
+                let stroke = fmt_color(s.args[4].as_str_like().unwrap_or("000000"));
+                let sw = s.args[5].as_f64().unwrap_or(1.0);
+                let _ = writeln!(
+                    body,
+                    "  <line x1=\"{:.2}\" y1=\"{:.2}\" x2=\"{:.2}\" y2=\"{:.2}\" stroke=\"{}\" stroke-width=\"{:.2}\" stroke-linecap=\"round\"/>",
+                    x0, y0, x1, y1, stroke, sw
+                );
+            }
+            "bz" if s.args.len() == 9 => {
+                let x0 = s.args[0].as_f64().unwrap_or(0.0);
+                let y0 = s.args[1].as_f64().unwrap_or(0.0);
+                let cx = s.args[2].as_f64().unwrap_or(0.0);
+                let cy = s.args[3].as_f64().unwrap_or(0.0);
+                let x1 = s.args[4].as_f64().unwrap_or(0.0);
+                let y1 = s.args[5].as_f64().unwrap_or(0.0);
+                let fill = fmt_color(s.args[6].as_str_like().unwrap_or("none"));
+                let stroke = fmt_color(s.args[7].as_str_like().unwrap_or("none"));
+                let sw = s.args[8].as_f64().unwrap_or(2.0);
+                let _ = writeln!(
+                    body,
+                    "  <path d=\"M {:.2} {:.2} Q {:.2} {:.2} {:.2} {:.2}\" fill=\"{}\" stroke=\"{}\" stroke-width=\"{:.2}\" stroke-linecap=\"round\" stroke-linejoin=\"round\"/>",
+                    x0, y0, cx, cy, x1, y1, fill, stroke, sw
+                );
+            }
+            "pg" if s.args.len() >= 6 => {
+                let fill = fmt_color(s.args[0].as_str_like().unwrap_or("none"));
+                let stroke = fmt_color(s.args[1].as_str_like().unwrap_or("none"));
+                let sw = s.args[2].as_f64().unwrap_or(1.0);
+                let n = s.args[3].as_i64().unwrap_or(0) as usize;
+                let mut pts = Vec::new();
+                for i in 0..n {
+                    let xi = 4 + i * 2;
+                    if xi + 1 < s.args.len() {
+                        pts.push(format!(
+                            "{:.2},{:.2}",
+                            s.args[xi].as_f64().unwrap_or(0.0),
+                            s.args[xi + 1].as_f64().unwrap_or(0.0)
+                        ));
+                    }
+                }
+                let tag = if fill == "none" { "polyline" } else { "polygon" };
+                let _ = writeln!(
+                    body,
+                    "  <{} points=\"{}\" fill=\"{}\" stroke=\"{}\" stroke-width=\"{:.2}\" stroke-linejoin=\"round\" stroke-linecap=\"round\"/>",
+                    tag,
+                    pts.join(" "),
+                    fill,
+                    stroke,
+                    sw
+                );
+            }
+            "lg" if s.args.len() == 6 => {
+                let x0 = s.args[0].as_f64().unwrap_or(0.0);
+                let y0 = s.args[1].as_f64().unwrap_or(0.0);
+                let x1 = s.args[2].as_f64().unwrap_or(100.0);
+                let y1 = s.args[3].as_f64().unwrap_or(100.0);
+                let c0 = fmt_color(s.args[4].as_str_like().unwrap_or("000000"));
+                let c1 = fmt_color(s.args[5].as_str_like().unwrap_or("111827"));
+                let gid = format!("gemg{}", grad_idx);
+                grad_idx += 1;
+                let _ = writeln!(
+                    defs,
+                    "    <linearGradient id=\"{}\" gradientUnits=\"userSpaceOnUse\" x1=\"{:.2}\" y1=\"{:.2}\" x2=\"{:.2}\" y2=\"{:.2}\"><stop offset=\"0%\" stop-color=\"{}\"/><stop offset=\"100%\" stop-color=\"{}\"/></linearGradient>",
+                    gid, x0, y0, x1, y1, c0, c1
+                );
+                let _ = writeln!(body, "  <rect width=\"100%\" height=\"100%\" fill=\"url(#{})\"/>", gid);
+            }
+            "ar" if s.args.len() == 7 => {
+                let cx = s.args[0].as_f64().unwrap_or(0.0);
+                let cy = s.args[1].as_f64().unwrap_or(0.0);
+                let r = s.args[2].as_f64().unwrap_or(50.0).max(0.5);
+                let start_deg = s.args[3].as_f64().unwrap_or(-90.0);
+                let sweep_deg = s.args[4].as_f64().unwrap_or(180.0).clamp(-359.9, 359.9);
+                let stroke = fmt_color(s.args[5].as_str_like().unwrap_or("2ed573"));
+                let sw = s.args[6].as_f64().unwrap_or(4.0);
+                let a0 = start_deg.to_radians();
+                let a1 = (start_deg + sweep_deg).to_radians();
+                let x0 = cx + r * a0.cos();
+                let y0 = cy + r * a0.sin();
+                let x1 = cx + r * a1.cos();
+                let y1 = cy + r * a1.sin();
+                let large = if sweep_deg.abs() > 180.0 { 1 } else { 0 };
+                let dir = if sweep_deg >= 0.0 { 1 } else { 0 };
+                let _ = writeln!(
+                    body,
+                    "  <path d=\"M {:.2} {:.2} A {:.2} {:.2} 0 {} {} {:.2} {:.2}\" fill=\"none\" stroke=\"{}\" stroke-width=\"{:.2}\" stroke-linecap=\"round\"/>",
+                    x0, y0, r, r, large, dir, x1, y1, stroke, sw
+                );
+            }
+            "tx" if s.args.len() == 6 => {
+                let x = s.args[0].as_f64().unwrap_or(0.0);
+                let y = s.args[1].as_f64().unwrap_or(0.0);
+                let sz = s.args[2].as_f64().unwrap_or(18.0);
+                let fill = fmt_color(s.args[3].as_str_like().unwrap_or("f5f6fa"));
+                let anchor_tok = s.args[4].as_str_like().unwrap_or("middle");
+                let anchor = match anchor_tok {
+                    "l" | "start" => "start",
+                    "r" | "end" => "end",
+                    _ => "middle",
+                };
+                let raw_text = if let Some(sid) = s.args[5].as_i64() {
+                    prog.get_string(sid as u32).unwrap_or("")
+                } else {
+                    s.args[5].as_str_like().unwrap_or("")
+                };
+                let escaped = raw_text
+                    .replace('&', "&amp;")
+                    .replace('<', "&lt;")
+                    .replace('>', "&gt;");
+                let _ = writeln!(
+                    body,
+                    "  <text x=\"{:.2}\" y=\"{:.2}\" fill=\"{}\" font-family=\"Inter, DejaVu Sans, sans-serif\" font-size=\"{:.2}\" font-weight=\"600\" text-anchor=\"{}\" dominant-baseline=\"central\">{}</text>",
+                    x, y, fill, sz, anchor, escaped
+                );
+            }
+            _ => {}
+        }
+    }
+
+    if !has_cv {
+        return None;
+    }
+
+    let bg_fill = fmt_color(&bg);
+    let mut svg = String::with_capacity(body.len() + defs.len() + 256);
+    let _ = writeln!(
+        svg,
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {} {}\" width=\"{}\" height=\"{}\">",
+        w, h, w, h
+    );
+    if !defs.is_empty() {
+        let _ = writeln!(svg, "  <defs>\n{}  </defs>", defs);
+    }
+    if bg_fill != "none" && grad_idx == 0 {
+        let _ = writeln!(svg, "  <rect width=\"100%\" height=\"100%\" fill=\"{}\"/>", bg_fill);
+    }
+    svg.push_str(&body);
+    let _ = writeln!(svg, "</svg>");
+    Some(svg)
+}
+
+pub fn mesh_to_obj(m: &MeshData) -> String {
+    let mut out = String::with_capacity(m.verts.len() * 48 + m.tris.len() * 32);
+    let _ = writeln!(out, "# Exported by Facet++ v0.2 mesh_id={}", m.id);
+    for v in &m.verts {
+        let _ = writeln!(out, "v {:.5} {:.5} {:.5}", v[0], v[1], v[2]);
+    }
+    for n in &m.norms {
+        let _ = writeln!(out, "vn {:.5} {:.5} {:.5}", n[0], n[1], n[2]);
+    }
+    for uv in &m.uvs {
+        let _ = writeln!(out, "vt {:.5} {:.5}", uv[0], uv[1]);
+    }
+    let has_uv = m.uvs.len() == m.verts.len();
+    let has_n = m.norms.len() == m.verts.len();
+    for t in &m.tris {
+        let (a, b, c) = (t[0] + 1, t[1] + 1, t[2] + 1);
+        if has_uv && has_n {
+            let _ = writeln!(out, "f {a}/{a}/{a} {b}/{b}/{b} {c}/{c}/{c}");
+        } else if has_n {
+            let _ = writeln!(out, "f {a}//{a} {b}//{b} {c}//{c}");
+        } else {
+            let _ = writeln!(out, "f {a} {b} {c}");
+        }
+    }
+    out
+}
+
+/// Export a MeshData to a standalone valid glTF 2.0 JSON file with embedded base64 binary buffer.
+pub fn mesh_to_gltf(m: &MeshData, name: &str) -> String {
+    let mut bin = Vec::<u8>::with_capacity(m.verts.len() * 32 + m.tris.len() * 12);
+    let mut min_p = [f32::INFINITY; 3];
+    let mut max_p = [f32::NEG_INFINITY; 3];
+    for v in &m.verts {
+        for k in 0..3 {
+            min_p[k] = min_p[k].min(v[k]);
+            max_p[k] = max_p[k].max(v[k]);
+            bin.extend_from_slice(&v[k].to_le_bytes());
+        }
+    }
+    let pos_len = bin.len();
+    let norm_off = pos_len;
+    for i in 0..m.verts.len() {
+        let n = m.norms.get(i).copied().unwrap_or([0.0, 1.0, 0.0]);
+        for k in 0..3 {
+            bin.extend_from_slice(&n[k].to_le_bytes());
+        }
+    }
+    let norm_len = bin.len() - norm_off;
+    let idx_off = bin.len();
+    for t in &m.tris {
+        for &idx in t {
+            bin.extend_from_slice(&idx.to_le_bytes());
+        }
+    }
+    let idx_len = bin.len() - idx_off;
+    let uri = format!("data:application/octet-stream;base64,{}", base64_encode(&bin));
+    format!(
+        "{{\"asset\":{{\"version\":\"2.0\",\"generator\":\"Facet++ v0.2\"}},\"scene\":0,\"scenes\":[{{\"nodes\":[0]}}],\"nodes\":[{{\"mesh\":0,\"name\":\"{}\"}}],\"meshes\":[{{\"name\":\"{}\",\"primitives\":[{{\"attributes\":{{\"POSITION\":0,\"NORMAL\":1}},\"indices\":2}}]}}],\"buffers\":[{{\"uri\":\"{}\",\"byteLength\":{}}}],\"bufferViews\":[{{\"buffer\":0,\"byteOffset\":0,\"byteLength\":{},\"target\":34962}},{{\"buffer\":0,\"byteOffset\":{},\"byteLength\":{},\"target\":34962}},{{\"buffer\":0,\"byteOffset\":{},\"byteLength\":{},\"target\":34963}}],\"accessors\":[{{\"bufferView\":0,\"componentType\":5126,\"count\":{},\"type\":\"VEC3\",\"min\":[{:.4},{:.4},{:.4}],\"max\":[{:.4},{:.4},{:.4}]}},{{\"bufferView\":1,\"componentType\":5126,\"count\":{},\"type\":\"VEC3\"}},{{\"bufferView\":2,\"componentType\":5125,\"count\":{},\"type\":\"SCALAR\"}}]}}",
+        name,
+        name,
+        uri,
+        bin.len(),
+        pos_len,
+        norm_off,
+        norm_len,
+        idx_off,
+        idx_len,
+        m.verts.len(),
+        min_p[0], min_p[1], min_p[2],
+        max_p[0], max_p[1], max_p[2],
+        m.verts.len(),
+        m.tris.len() * 3
+    )
+}
+
+/// Emit a Blender 5.x compatible Python import + multi-view inspection render script.
+pub fn emit_blender_script(obj_or_gltf_path: &str, out_dir: &str, name: &str) -> String {
+    let ext = if obj_or_gltf_path.ends_with(".gltf") || obj_or_gltf_path.ends_with(".glb") {
+        "gltf"
+    } else {
+        "obj"
+    };
+    let import_line = if ext == "gltf" {
+        format!("bpy.ops.import_scene.gltf(filepath=r'{}')", obj_or_gltf_path)
+    } else {
+        format!("bpy.ops.wm.obj_import(filepath=r'{}')", obj_or_gltf_path)
+    };
+    format!(
+        r#"import bpy, math, os
+from mathutils import Vector
+
+bpy.ops.wm.read_factory_settings(use_empty=True)
+{import_line}
+os.makedirs(r'{out_dir}', exist_ok=True)
+
+objs = [o for o in bpy.context.scene.objects if o.type == 'MESH']
+if not objs:
+    raise RuntimeError("No mesh objects imported")
+
+mn = Vector((1e9, 1e9, 1e9))
+mx = Vector((-1e9, -1e9, -1e9))
+for o in objs:
+    for corner in o.bound_box:
+        wc = o.matrix_world @ Vector(corner)
+        mn.x, mn.y, mn.z = min(mn.x, wc.x), min(mn.y, wc.y), min(mn.z, wc.z)
+        mx.x, mx.y, mx.z = max(mx.x, wc.x), max(mx.y, wc.y), max(mx.z, wc.z)
+center = (mn + mx) * 0.5
+radius = max((mx - mn).length * 0.5, 0.5)
+
+# Three-point studio lighting + clean world
+world = bpy.data.worlds.new("GemWorld")
+bpy.context.scene.world = world
+world.use_nodes = True
+bg = world.node_tree.nodes.get("Background")
+if bg:
+    bg.inputs[0].default_value = (0.14, 0.17, 0.24, 1.0)
+    bg.inputs[1].default_value = 0.9
+
+def add_light(nm, loc, energy, size):
+    ld = bpy.data.lights.new(nm, type='AREA')
+    ld.energy = energy
+    ld.size = size
+    lo = bpy.data.objects.new(nm, ld)
+    bpy.context.scene.collection.objects.link(lo)
+    lo.location = loc
+    direction = center - lo.location
+    lo.rotation_euler = direction.to_track_quat('-Z', 'Y').to_euler()
+
+add_light("Key", center + Vector((radius*2.4, -radius*2.2, radius*2.5)), 240.0 * radius, radius * 1.5)
+add_light("Fill", center + Vector((-radius*2.5, -radius*1.2, radius*1.4)), 90.0 * radius, radius * 2.0)
+add_light("Rim", center + Vector((0.0, radius*2.6, radius*1.8)), 160.0 * radius, radius * 1.2)
+
+cam_data = bpy.data.cameras.new("GemCam")
+cam = bpy.data.objects.new("GemCam", cam_data)
+bpy.context.scene.collection.objects.link(cam)
+bpy.context.scene.camera = cam
+
+scene = bpy.context.scene
+scene.render.engine = 'BLENDER_WORKBENCH'
+scene.render.resolution_x = 320
+scene.render.resolution_y = 240
+scene.render.image_settings.file_format = 'PNG'
+scene.display.shading.light = 'STUDIO'
+scene.display.shading.color_type = 'MATERIAL'
+
+views = [
+    ("front", Vector((0.0, -radius*3.0, radius*0.25))),
+    ("right", Vector((radius*3.0, 0.0, radius*0.25))),
+    ("back", Vector((0.0, radius*3.0, radius*0.25))),
+    ("iso", Vector((radius*2.2, -radius*2.4, radius*1.6))),
+]
+rendered = []
+for tag, offset in views:
+    cam.location = center + offset
+    cam.rotation_euler = (center - cam.location).to_track_quat('-Z', 'Y').to_euler()
+    out_p = os.path.join(r'{out_dir}', f"{name}_{{tag}}.png")
+    scene.render.filepath = out_p
+    bpy.ops.render.render(write_still=True)
+    rendered.append(out_p)
+
+blend_p = os.path.join(r'{out_dir}', f"{name}.blend")
+bpy.ops.wm.save_as_mainfile(filepath=blend_p)
+glb_p = os.path.join(r'{out_dir}', f"{name}.glb")
+bpy.ops.export_scene.gltf(filepath=glb_p, export_format='GLB')
+print("GEM_BLENDER_DONE", blend_p, glb_p, ",".join(rendered))
+"#
+    )
+}
+
+/// Emit a Unity C# asset builder & MonoBehaviour controller referencing exported glTF/OBJ.
+pub fn emit_unity_script(name: &str, asset_file: &str) -> String {
+    format!(
+        "// Generated by Facet++ v0.2 — Unity Bridge\nusing UnityEngine;\n\npublic class {name}Controller : MonoBehaviour\n{{\n    public string gemAsset = \"{asset_file}\";\n    public float moveSpeed = 6.0f;\n    public float yawSpeed = 120.0f;\n\n    void Update()\n    {{\n        float h = Input.GetAxis(\"Horizontal\");\n        float v = Input.GetAxis(\"Vertical\");\n        transform.Rotate(0f, h * yawSpeed * Time.deltaTime, 0f);\n        transform.Translate(Vector3.forward * v * moveSpeed * Time.deltaTime);\n    }}\n}}\n"
+    )
+}
+
+/// Emit an Unreal Engine 5 Python Editor import & spawn script.
+pub fn emit_unreal_script(name: &str, asset_file: &str) -> String {
+    format!(
+        "# Generated by Facet++ v0.2 — Unreal Engine 5 Editor Bridge\nimport unreal\ntask = unreal.AssetImportTask()\ntask.filename = r\"{asset_file}\"\ntask.destination_path = \"/Game/GemPP/{name}\"\ntask.automated = True\ntask.save = True\nunreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([task])\nprint(\"GEM_UNREAL_IMPORTED\", task.destination_path)\n"
+    )
+}
+
+/// Emit a Godot 4.7 project.godot + main.tscn + main.gd referencing exported glTF/OBJ.
+pub fn emit_godot_files(name: &str) -> (String, String, String) {
+    let project = format!(
+        "; Generated by Facet++ v0.2 — Godot 4.7 Bridge\nconfig_version=5\n\n[application]\nconfig/name=\"{name}\"\nrun/main_scene=\"res://main.tscn\"\nconfig/features=PackedStringArray(\"4.7\")\n"
+    );
+    let tscn = "[gd_scene load_steps=2 format=3]\n[ext_resource type=\"Script\" path=\"res://main.gd\" id=\"1\"]\n[node name=\"Root\" type=\"Node3D\"]\nscript = ExtResource(\"1\")\n[node name=\"Sun\" type=\"DirectionalLight3D\" parent=\".\"]\ntransform = Transform3D(0.866,-0.25,0.433,0,0.866,0.5,-0.5,-0.433,0.75,0,12,8)\n[node name=\"Cam\" type=\"Camera3D\" parent=\".\"]\ntransform = Transform3D(1,0,0,0,0.92,0.39,0,-0.39,0.92,0,4,10)\n".to_string();
+    let gd = "extends Node3D\n# Facet++ v0.2 Godot runtime controller\nfunc _ready() -> void:\n\tprint(\"GEM_GODOT_READY\")\n".to_string();
+    (project, tscn, gd)
+}

@@ -1,0 +1,7 @@
+[package]
+name = "facet-mcp"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+facet-core = { path = "../facet-core" }

@@ -1,0 +1,28 @@
+name: Bug Report
+description: Report a bug in the Facet++ compiler, installer, MCP server, or CLI tools.
+labels: ["bug"]
+body:
+  - type: input
+    id: os
+    attributes:
+      label: OS & Architecture
+      placeholder: "e.g., Linux x86_64, OpenBSD 7.6 amd64, macOS arm64, Windows 11 x64"
+    validations:
+      required: true
+  - type: input
+    id: ai_app
+    attributes:
+      label: AI App (if applicable)
+      placeholder: "e.g., Claude Code, Codex, Antigravity, Cursor, Ollama"
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to Reproduce
+    validations:
+      required: true
+  - type: textarea
+    id: output
+    attributes:
+      label: Expected vs Actual Output
+    validations:
+      required: true

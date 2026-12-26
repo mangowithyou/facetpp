@@ -1,0 +1,15 @@
+name: Feature / AI App Adapter Request
+description: Suggest a language feature, OS improvement, or AI coding app integration.
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: Summary
+      placeholder: "Describe the feature, OS, or AI app adapter (config path, skill format, MCP format)."
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional Context

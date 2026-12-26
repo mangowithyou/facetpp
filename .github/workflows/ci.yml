@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build (${{ matrix.os }})
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-15-intel, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Build release workspace
+        run: cargo build --release --workspace
+      - name: Run inline Rust unit tests
+        run: cargo test --workspace
+      - name: Check Python syntax (stdlib installer & CLI tools)
+        run: python -m py_compile setup.py tools/facet_*.py
+      - name: Smoke-test facetc, facet-vision, facet-ipc, facet-mcp, legacy .gpp & gem_* compat
+        shell: bash
+        run: |
+          BIN="./target/release"
+          "$BIN/facetc" doc --json > /dev/null
+          "$BIN/facetc" test examples
+          "$BIN/facet-vision" selftest
+          "$BIN/facet-ipc" tcp-loopback --frames 16
+          printf '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}\n' | "$BIN/facet-mcp" | grep -q '"facet_video_sheet"'
+          printf '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"gem_design_guide","arguments":{"tier":"swarm"}}}\n' | "$BIN/facet-mcp" | grep -q 'SWARM PROTOCOL'
+          python setup.py --detect > /dev/null
+          python setup.py --list-apps > /dev/null
+          sh -n install.sh
+      - name: Validate JSON adapters
+        run: python -c "import json; oa=json.load(open('adapters/openai_tools.json')); aa=json.load(open('adapters/anthropic_tools.json')); assert len(oa)==17 and len(aa)==17"

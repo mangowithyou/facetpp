@@ -1,0 +1,19 @@
+# Rust / build artifacts
+/target/
+/build/
+*.o
+*.so
+*.a
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+
+# Backups, temp & OS files
+*.bak
+*.gemtmp
+*.tmp
+.DS_Store
+Thumbs.db

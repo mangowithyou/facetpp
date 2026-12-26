@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <rect width="256" height="256" rx="48" fill="#0b0f17"/>
+  <polygon points="128,28 220,100 128,228 36,100" fill="none" stroke="#3b82f6" stroke-width="14" stroke-linejoin="round"/>
+  <polygon points="128,60 186,104 128,190 70,104" fill="#2563eb" fill-opacity="0.35" stroke="#60a5fa" stroke-width="6" stroke-linejoin="round"/>
+  <text x="128" y="132" text-anchor="middle" fill="#f8fafc" font-family="sans-serif" font-size="44" font-weight="700">F++</text>
+</svg>
