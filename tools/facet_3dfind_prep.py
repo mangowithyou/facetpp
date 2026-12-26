@@ -6,9 +6,11 @@ what was requested (rejecting unrelated downloads!) before importing into any ga
 """
 import argparse
 import json
+import math
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import zipfile
@@ -25,6 +27,8 @@ def find_3d_file(path: str, work_dir: str) -> str:
         with zipfile.ZipFile(path, "r") as zf:
             base = os.path.realpath(ext_dir)
             for info in zf.infolist():
+                if stat.S_ISLNK(info.external_attr >> 16):
+                    raise RuntimeError(f"Unsafe zip symlink rejected: {info.filename}")
                 dest = os.path.realpath(os.path.join(ext_dir, info.filename))
                 if not (dest == base or dest.startswith(base + os.sep)):
                     raise RuntimeError(f"Unsafe zip member rejected (path traversal): {info.filename}")
@@ -89,6 +93,8 @@ def main():
     src_lit = json.dumps(src)
     out_lit = json.dumps(out_dir)
     stem_lit = json.dumps(stem)
+    target_h = args.target_height if (math.isfinite(args.target_height) and args.target_height > 0.0) else 0.0
+    max_tris = max(0, int(args.max_tris))
     strip_flag = "True" if args.strip_rig else "False"
     code = f"""import bpy, math, os, json
 from mathutils import Vector
@@ -96,8 +102,8 @@ from mathutils import Vector
 src = {src_lit}
 out_dir = {out_lit}
 stem = {stem_lit}
-target_h = {args.target_height}
-max_tris = {args.max_tris}
+target_h = {target_h}
+max_tris = {max_tris}
 strip_rig = {strip_flag}
 
 bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -258,9 +264,13 @@ print("GEM_3DFIND_JSON:" + json.dumps(info))
         sys.exit(1)
     for line in proc.stdout.splitlines():
         if line.startswith("GEM_3DFIND_JSON:"):
-            info = json.loads(line.split("GEM_3DFIND_JSON:", 1)[1])
-            sheet = os.path.join(out_dir, f"{stem}_contact_sheet.png")
-            make_2x2_sheet(info["views"], sheet, f"{stem} (expect: {args.expect or 'verify manually!'})")
+            try:
+                info = json.loads(line.split("GEM_3DFIND_JSON:", 1)[1])
+                sheet = os.path.join(out_dir, f"{stem}_contact_sheet.png")
+                make_2x2_sheet(info["views"], sheet, f"{stem} (expect: {args.expect or 'verify manually!'})")
+            except Exception as e:
+                print(json.dumps({"ok": False, "err": f"post-prep failed: {e}"}))
+                sys.exit(1)
             info["contact_sheet"] = sheet
             if args.expect:
                 kws = [k.strip().lower() for k in args.expect.split() if len(k.strip()) > 2]

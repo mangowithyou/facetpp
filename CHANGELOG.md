@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased (main)
+- **3D prep zip-symlink & NaN height guards (`facet_3dfind_prep.py`):** rejected symlink entries inside `.zip` archives via `stat.S_ISLNK`, sanitized non-finite/negative `--target-height` (prevents `NameError: nan` inside generated Blender script) and `--max-tris`, and wrapped post-prep contact-sheet assembly in JSON error handling.
 - **Strict C11 `-Werror` unused param/reg fix & atlas I/O guards (`emit.rs`, `facet_atlas.py`):**
   - `emit.rs`: emitted portable ISO C11 `(void)rN;` statements for function parameters and local register declarations in `emit_c11_compute()`, eliminating `-Werror=unused-parameter` / `-Werror=unused-variable` failures on GCC, Clang, and MSVC.
   - `facet_atlas.py`: wrapped `iterdir()`, `atlas.save()`, and manifest writes in `OSError` handlers (plus `ValueError` on corrupt PNGs) returning structured JSON errors and exit `1`.
