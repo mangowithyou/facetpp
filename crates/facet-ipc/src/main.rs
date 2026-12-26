@@ -321,7 +321,7 @@ fn run_unix_driver(sock_path: &str, cap: &str, frames: usize) -> Result<(), Stri
     let _ = writeln!(stream, "{{\"cap\":\"bad-token\",\"seq\":0,\"x\":0,\"y\":0,\"state\":\"idle\"}}");
     let _ = stream.flush();
     let mut resp = String::new();
-    let _ = reader.read_line(&mut resp);
+    let _ = read_line_bounded(&mut reader, &mut resp, 65536);
     let auth_rejected = resp.contains("E_CAP_DENIED");
 
     for i in 1..=frames {
@@ -339,8 +339,7 @@ fn run_unix_driver(sock_path: &str, cap: &str, frames: usize) -> Result<(), Stri
         let t0 = Instant::now();
         writeln!(stream, "{}", msg).map_err(|e| format!("write frame: {}", e))?;
         stream.flush().map_err(|e| format!("flush frame: {}", e))?;
-        resp.clear();
-        let n = reader.read_line(&mut resp).map_err(|e| format!("read ack: {}", e))?;
+        let n = read_line_bounded(&mut reader, &mut resp, 65536).map_err(|e| format!("read ack: {}", e))?;
         if n > 0 && resp.contains("\"ok\":true") {
             acks += 1;
         }
@@ -405,7 +404,7 @@ fn run_tcp_driver(addr: &str, cap: &str, frames: usize) -> Result<(), String> {
     let _ = writeln!(stream, "{{\"cap\":\"bad-token\",\"seq\":0,\"x\":0,\"y\":0,\"state\":\"idle\"}}");
     let _ = stream.flush();
     let mut resp = String::new();
-    let _ = reader.read_line(&mut resp);
+    let _ = read_line_bounded(&mut reader, &mut resp, 65536);
     let auth_rejected = resp.contains("E_CAP_DENIED");
     for i in 1..=frames {
         let t = i as f32 / frames.max(1) as f32;
@@ -418,8 +417,7 @@ fn run_tcp_driver(addr: &str, cap: &str, frames: usize) -> Result<(), String> {
         let t0 = Instant::now();
         writeln!(stream, "{}", msg).map_err(|e| format!("write frame: {}", e))?;
         stream.flush().map_err(|e| format!("flush frame: {}", e))?;
-        resp.clear();
-        if reader.read_line(&mut resp).map_err(|e| format!("read ack: {}", e))? > 0 && resp.contains("\"ok\":true") {
+        if read_line_bounded(&mut reader, &mut resp, 65536).map_err(|e| format!("read ack: {}", e))? > 0 && resp.contains("\"ok\":true") {
             acks += 1;
         }
         rtts_us.push(t0.elapsed().as_secs_f64() * 1_000_000.0);
@@ -440,12 +438,14 @@ fn default_sock_path() -> String {
 
 fn run_ws_server(addr: &str) -> Result<(), String> {
     let listener = TcpListener::bind(addr).map_err(|e| format!("bind ws tcp: {}", e))?;
-    println!("{{\"ok\":true,\"mode\":\"ws_server\",\"url\":\"ws://{}/\"}}", addr);
+    println!("{{\"ok\":true,\"mode\":\"ws_server\",\"url\":\"ws://{}/\"}}", json_escape(addr));
     for conn in listener.incoming() {
         let mut stream = match conn {
             Ok(s) => s,
             Err(_) => continue,
         };
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+        let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
         thread::spawn(move || {
             let mut buf = [0u8; 2048];
             let n = stream.read(&mut buf).unwrap_or(0);
@@ -456,7 +456,8 @@ fn run_ws_server(addr: &str) -> Result<(), String> {
             let key = req
                 .lines()
                 .find(|l| l.to_ascii_lowercase().starts_with("sec-websocket-key:"))
-                .map(|l| l.split(':').nth(1).unwrap_or("").trim().to_string())
+                .and_then(|l| l.split_once(':'))
+                .map(|(_, v)| v.trim().to_string())
                 .unwrap_or_default();
             if key.is_empty() {
                 return;

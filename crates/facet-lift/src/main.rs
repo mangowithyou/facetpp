@@ -38,6 +38,7 @@ fn detect_mode(ext: &str, src: &str) -> &'static str {
         return "hud_gauge";
     }
     if ext == "gd"
+        || ext == "tscn"
         || ext == "cs"
         || low.contains("_physics_process")
         || low.contains("monobehaviour")
@@ -56,7 +57,7 @@ fn detect_mode(ext: &str, src: &str) -> &'static str {
     {
         return "game_script";
     }
-    if ext == "wgsl" || (low.contains("@compute") && low.contains("@workgroup_size")) {
+    if matches!(ext, "wgsl" | "gdshader" | "hlsl" | "usf") || (low.contains("@compute") && low.contains("@workgroup_size")) {
         return "scene";
     }
     if ext == "py" && (low.contains("while ") || low.contains("range(")) && !low.contains("camera") && !low.contains("overlay") && !low.contains("vehicle") && !low.contains("bpy.") {
@@ -250,18 +251,47 @@ fn lift_scene(src: &str, mod_id: &str) -> String {
 fn extract_floats(line: &str) -> Vec<f32> {
     let mut vals = Vec::new();
     let mut buf = String::new();
+    let mut has_dot = false;
+    let flush = |b: &mut String, dot: &mut bool, out: &mut Vec<f32>| {
+        if !b.is_empty() && b != "-" && b != "." && b != "-." {
+            if let Ok(v) = b.parse::<f32>() {
+                if v.is_finite() {
+                    out.push(v);
+                }
+            }
+        }
+        b.clear();
+        *dot = false;
+    };
     for c in line.chars() {
-        if c.is_ascii_digit() || c == '.' || (c == '-' && buf.is_empty()) { buf.push(c); }
-        else if !buf.is_empty() { if let Ok(v) = buf.parse::<f32>() { vals.push(v); } buf.clear(); }
+        if c.is_ascii_digit() {
+            buf.push(c);
+        } else if c == '.' {
+            if has_dot {
+                flush(&mut buf, &mut has_dot, &mut vals);
+                has_dot = true;
+                buf.push('.');
+            } else {
+                has_dot = true;
+                buf.push('.');
+            }
+        } else if c == '-' {
+            if !buf.is_empty() {
+                flush(&mut buf, &mut has_dot, &mut vals);
+            }
+            buf.push('-');
+        } else {
+            flush(&mut buf, &mut has_dot, &mut vals);
+        }
     }
-    if !buf.is_empty() { if let Ok(v) = buf.parse::<f32>() { vals.push(v); } }
+    flush(&mut buf, &mut has_dot, &mut vals);
     vals
 }
 fn extract_first_float(line: &str) -> Option<f32> { extract_floats(line).into_iter().next() }
 fn extract_float_after(line: &str, key: &str) -> Option<f32> {
     let low = line.to_ascii_lowercase();
     let idx = low.find(key)? + key.len();
-    extract_first_float(&line[idx..])
+    extract_first_float(&low[idx..])
 }
 
 fn estimate_bpe_tokens(s: &str) -> usize {
@@ -403,6 +433,19 @@ mod tests {
     fn test_lift_rust_bevy_detects_game_script() {
         let src = "use bevy::prelude::*;\nfn main() { App::new().run(); }\n";
         assert_eq!(detect_mode("rs", src), "game_script");
+    }
+
+    #[test]
+    fn test_extract_floats_edge_cases_and_extra_extensions() {
+        let vals = extract_floats("0.5-0.25 1.2.3 --7");
+        assert!((vals[0] - 0.5).abs() < 1e-5);
+        assert!((vals[1] + 0.25).abs() < 1e-5);
+        assert!((vals[2] - 1.2).abs() < 1e-5);
+        assert!((vals[3] - 0.3).abs() < 1e-5);
+        assert!((vals[4] + 7.0).abs() < 1e-5);
+        assert_eq!(detect_mode("tscn", "[gd_scene format=3]"), "game_script");
+        assert_eq!(detect_mode("usf", "float4 MainPS() {}"), "scene");
+        assert_eq!(extract_float_after("roughness = 0.42", "roughness"), Some(0.42));
     }
 
     #[test]

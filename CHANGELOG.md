@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased (main)
+- **Code-lifter float parsing + `.tscn`/shader detection & IPC timeouts/bounded reads (`facet-lift`, `facet-ipc`):**
+  - `facet-lift`: fixed `extract_floats()` to split `"0.5-0.25"` / `"1.2.3"` / `"--7"` cleanly, skip lone `"-"`, and filter non-finite floats; sliced `&low[idx..]` in `extract_float_after()`; added `.tscn` (`game_script`) and `.gdshader`/`.hlsl`/`.usf` detection (`test_extract_floats_edge_cases_and_extra_extensions`).
+  - `facet-ipc`: replaced unbounded `read_line()` in Unix/TCP drivers with `read_line_bounded(..., 65536)`, added 5s read/write timeouts and `split_once(':')` header parsing in `run_ws_server()`, and JSON-escaped startup `addr`.
 - **Installer atomic upgrades, BOM-safe MCP merging & archive caps (`setup.py`, `install.sh`):**
   - `setup.py`: added `_install_file_atomic()` (`mkstemp` + `os.replace`) for binary installs to avoid `ETXTBSY` when upgrading while `facet-mcp` is running; quoted `sys.executable` directly in Windows `.cmd` shims; added a `256 MiB` unpacked-size cap to `_safe_extract_tar()`/`_safe_extract_zip()`; decoded MCP configs with `utf-8-sig` (handles UTF-8 BOM JSON files); updated `_compact_skill_block()` to `.fpp` (legacy `.gpp`).
   - `install.sh`: verified fallback `python` is Python 3+ before invoking `setup.py`.
