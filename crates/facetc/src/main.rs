@@ -662,14 +662,17 @@ fn main() {
                 *ops.entry(st.op.clone()).or_insert(0) += 1;
             }
             let arena_bytes: u64 = prog.arenas.iter().map(|a| a.bytes as u64).sum();
+            let est_vram_mb = prog.stream.as_ref().map(|sd| sd.estimate_vram_mb()).unwrap_or(0.0);
             let op_parts: Vec<String> = ops.iter().map(|(k, v)| format!("\"{}\":{}", json_escape(k), v)).collect();
             let cap_bits = [(1,"WINDOW"),(2,"OVERLAY"),(4,"INPUT_READ"),(8,"INPUT_INJECT"),(16,"IPC"),(32,"AUDIO"),(64,"NET"),(128,"FS_RO"),(256,"FS_RW"),(512,"GPU")];
             let active_caps: Vec<String> = cap_bits.iter().filter(|(b, _)| (prog.caps & b) != 0).map(|(_, n)| format!("\"{}\"", n)).collect();
             println!(
-                "{{\"v\":1,\"ok\":true,\"module\":\"{}\",\"bytes\":{},\"lines\":{},\"est_tokens\":{},\"stmts\":{},\"arenas\":{},\"arena_bytes\":{},\"ecs_tables\":{},\"meshes\":{},\"shaders\":{},\"caps_mask\":{},\"caps\":[{}],\"op_freq\":{{{}}}}}",
+                "{{\"v\":1,\"ok\":true,\"module\":\"{}\",\"bytes\":{},\"lines\":{},\"est_tokens\":{},\"stmts\":{},\"fns\":{},\"ffi_imports\":{},\"strings\":{},\"arenas\":{},\"arena_bytes\":{},\"ecs_tables\":{},\"meshes\":{},\"shaders\":{},\"has_stream\":{},\"est_vram_mb\":{:.2},\"caps_mask\":{},\"caps\":[{}],\"op_freq\":{{{}}}}}",
                 json_escape(&prog.header.id), raw_bytes, raw_lines, est_toks,
-                prog.stmts.len(), prog.arenas.len(), arena_bytes, prog.ecs_tables.len(),
-                prog.meshes.len(), prog.shaders.len(), prog.caps, active_caps.join(","), op_parts.join(",")
+                prog.stmts.len(), prog.fns.len(), prog.ffi_imports.len(), prog.strings.len(),
+                prog.arenas.len(), arena_bytes, prog.ecs_tables.len(),
+                prog.meshes.len(), prog.shaders.len(), prog.stream.is_some(), est_vram_mb,
+                prog.caps, active_caps.join(","), op_parts.join(",")
             );
         }
         "test" => {

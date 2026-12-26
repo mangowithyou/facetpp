@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased (main)
+- **Enriched `facetc stats` & macOS Low Power Mode regex fix (`facetc`, `facet_clock_tune.py`):**
+  - `facetc stats`: added `fns`, `ffi_imports`, `strings`, `has_stream`, and `est_vram_mb` fields to JSON output for module budgeting.
+  - `facet_clock_tune.py`: replaced exact-whitespace `"lowpowermode         1"` substring match on macOS `pmset -g custom` with whitespace-agnostic regex `\blowpowermode\s+1\b`.
 - **Bare-Python JSON errors across remaining imaging tools (`facet_tex_gen.py`, `facet_3dfind_prep.py`, `facet_ref.py`):**
   - Lazily imported/guarded optional `numpy`/`PIL` so `--help`, `--list`, `clean`, and missing-dependency errors emit clean JSON instead of crashing with `ModuleNotFoundError` on stdlib-only Python installations.
 - **Bare-Python JSON errors, XML backup safety & MCP argument guards (`facet_xml.py`, `facet_atlas.py`, `facet_sfx_gen.py`, `facet-mcp`):**

@@ -64,7 +64,7 @@ def _non_linux_status(os_id: str) -> dict:
                 pwr["battery_pct"] = int(m.group(1))
         therm = _cmd_out(["pmset", "-g", "therm"])
         settings = _cmd_out(["pmset", "-g", "custom"])
-        low_pm = "lowpowermode         1" in settings.lower()
+        low_pm = bool(re.search(r"\blowpowermode\s+1\b", settings, re.I))
         cpu["low_power_mode_active"] = low_pm
         if therm and "CPU_Speed_Limit" in therm:
             m = re.search(r"CPU_Speed_Limit\s*=\s*(\d+)", therm)
