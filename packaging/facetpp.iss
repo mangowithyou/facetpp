@@ -43,18 +43,20 @@ Source: "{#StageDir}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs c
 Root: HKCU; Subkey: "Environment"; ValueType: expandsz; ValueName: "Path"; ValueData: "{olddata};{app}\bin"; Check: NeedsAddPath('{app}\bin')
 
 [Icons]
-Name: "{group}\Facet++ Setup (Wire AI Apps)"; Filename: "{cmd}"; Parameters: "/k ""python """"{app}\setup.py"""" --skip-build"""
+Name: "{group}\Facet++ Setup (Wire AI Apps)"; Filename: "{cmd}"; Parameters: "/k python ""{app}\setup.py"" --skip-build"
 Name: "{group}\Uninstall Facet++"; Filename: "{uninstallexe}"
 
 [Code]
 function NeedsAddPath(Param: string): boolean;
 var
-  OrigPath: string;
+  OrigPath, NormParam: string;
 begin
   if not RegQueryStringValue(HKEY_CURRENT_USER, 'Environment', 'Path', OrigPath) then
   begin
     Result := True;
     exit;
   end;
-  Result := Pos(';' + Uppercase(Param) + ';', ';' + Uppercase(OrigPath) + ';') = 0;
+  NormParam := Uppercase(RemoveBackslashUnlessRoot(Param));
+  Result := (Pos(';' + NormParam + ';', ';' + Uppercase(OrigPath) + ';') = 0) and
+            (Pos(';' + NormParam + '\;', ';' + Uppercase(OrigPath) + ';') = 0);
 end;

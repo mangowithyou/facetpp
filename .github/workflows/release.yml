@@ -81,9 +81,10 @@ jobs:
 
       - name: Package .tar.gz, .deb, .rpm, and .AppImage
         shell: bash
+        env:
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
         run: |
           set -euo pipefail
-          TAG="${GITHUB_REF_NAME}"
           VER="${TAG#v}"
           mkdir -p out dist/facetpp/bin
           for b in facetc facet-vision facet-lift facet-ipc facet-mcp; do
@@ -250,9 +251,11 @@ jobs:
 
       - name: Build & package arm64 and x86_64 (.tar.gz & .pkg)
         shell: bash
+        env:
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
         run: |
           set -euo pipefail
-          VER="${GITHUB_REF_NAME#v}"
+          VER="${TAG#v}"
           mkdir -p out
           for pair in "aarch64-apple-darwin:arm64" "x86_64-apple-darwin:x86_64"; do
             TARGET="${pair%%:*}"
@@ -322,8 +325,10 @@ jobs:
 
       - name: Package .zip & native .exe installer
         shell: pwsh
+        env:
+          TAG: ${{ github.event.inputs.tag || github.ref_name }}
         run: |
-          $ver = $env:GITHUB_REF_NAME.TrimStart('v')
+          $ver = $env:TAG.TrimStart('v')
           $stage = "dist\facetpp"
           Remove-Item -Recurse -Force dist, out -ErrorAction SilentlyContinue
           New-Item -ItemType Directory -Force -Path "$stage\bin", "out" | Out-Null

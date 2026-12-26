@@ -486,7 +486,7 @@ fn main() {
             let write_in_place = rest.iter().any(|a| a == "--write");
             let out_opt = opt_val(rest, "-o");
             if check_only {
-                let is_canonical = formatted == src;
+                let is_canonical = formatted == src.replace("\r\n", "\n");
                 println!(
                     "{{\"v\":1,\"ok\":{},\"valid\":{},\"formatted\":{},\"stripped_comments\":{},\"ws_fixed\":{},\"bytes\":{}}}",
                     valid && is_canonical,

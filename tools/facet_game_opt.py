@@ -33,6 +33,7 @@ def _run(cmd: list[str], timeout: int = 6) -> tuple[int, str]:
 def detect_sysinfo() -> dict:
     sys_name = platform.system()
     info = {
+        "ok": True,
         "os": f"{sys_name} {platform.release()}",
         "cpu": platform.processor() or platform.machine() or "unknown",
         "cpu_cores": os.cpu_count() or 1,
@@ -47,21 +48,24 @@ def detect_sysinfo() -> dict:
     }
     if sys_name == "Linux":
         try:
-            for line in open("/proc/cpuinfo", encoding="utf-8", errors="replace"):
-                if line.startswith("model name"):
-                    info["cpu"] = line.split(":", 1)[1].strip()
-                    break
-            for line in open("/proc/meminfo", encoding="utf-8", errors="replace"):
-                if line.startswith("MemTotal:"):
-                    info["ram_total_mb"] = int(line.split()[1]) // 1024
-                elif line.startswith("MemAvailable:"):
-                    info["ram_avail_mb"] = int(line.split()[1]) // 1024
+            with open("/proc/cpuinfo", encoding="utf-8", errors="replace") as f:
+                for line in f:
+                    if line.startswith("model name"):
+                        info["cpu"] = line.split(":", 1)[1].strip()
+                        break
+            with open("/proc/meminfo", encoding="utf-8", errors="replace") as f:
+                for line in f:
+                    if line.startswith("MemTotal:"):
+                        info["ram_total_mb"] = int(line.split()[1]) // 1024
+                    elif line.startswith("MemAvailable:"):
+                        info["ram_avail_mb"] = int(line.split()[1]) // 1024
         except OSError:
             pass
         gov_p = "/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor"
         if os.path.exists(gov_p):
             try:
-                info["governor"] = open(gov_p).read().strip()
+                with open(gov_p, encoding="utf-8", errors="ignore") as f:
+                    info["governor"] = f.read().strip()
             except OSError:
                 pass
         rc, lspci = _run(["lspci"])
@@ -129,7 +133,8 @@ def diagnose_gamemode() -> dict:
     ini_paths = [p for p in ("/etc/gamemode.ini", os.path.expanduser("~/.config/gamemode.ini")) if os.path.exists(p)]
     gov = "unknown"
     try:
-        gov = open("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor").read().strip()
+        with open("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor", encoding="utf-8", errors="ignore") as f:
+            gov = f.read().strip()
     except OSError:
         pass
     groups = ""
@@ -271,7 +276,8 @@ KNOWN_STEAM_APPS = {
 def analyze_config(path: str, game: str = "auto", write_out: str | None = None, profile: str = "balanced") -> dict:
     if not os.path.exists(path):
         return {"ok": False, "err": f"file not found: {path}"}
-    raw = open(path, "rb").read()
+    with open(path, "rb") as f:
+        raw = f.read()
     orig_enc = "utf-8"
     if raw.startswith((b"\xff\xfe", b"\xfe\xff")) or (b"\x00" in raw[:120] and len(raw) > 8):
         orig_enc = "utf-16"
@@ -337,7 +343,7 @@ def analyze_config(path: str, game: str = "auto", write_out: str | None = None, 
                         order = {"kSettingLevel_Low": 0, "kSettingLevel_Medium": 1, "kSettingLevel_High": 2, "kSettingLevel_Ultra": 3}
                         if cur in order and target_val in order and order[cur] <= order[target_val]:
                             skip = True
-                    if game == "eldenring":
+                    if game in ("eldenring", "ds3"):
                         er_order = {"DISABLE": 0, "OFF": 0, "LOW": 1, "MEDIUM": 2, "HIGH": 3, "MAX": 4, "MAXIMUM": 4}
                         cu, tu = cur.upper(), target_val.upper()
                         if tag != "Antialiasing" and cu in er_order and tu in er_order and er_order[cu] <= er_order[tu]:
@@ -418,7 +424,13 @@ def analyze_config(path: str, game: str = "auto", write_out: str | None = None, 
                 seen_keys.add(k)
                 if k in active_rules:
                     rec, sev, why = active_rules[k]
-                    if v != rec:
+                    skip_ini = False
+                    if game == "witcher3" and k in ("HairWorksLevel", "HairWorksAALevel", "CascadeShadowQuality", "FoliageDistanceScale", "GrassDensity"):
+                        try:
+                            skip_ini = float(v) <= float(rec)
+                        except ValueError:
+                            pass
+                    if v != rec and not skip_ini:
                         findings.append({"sev": sev, "key": k, "current": v, "recommended": rec, "why": why})
                         new_lines.append(f"{k}={rec}")
                         continue
@@ -486,7 +498,8 @@ LOG_PATTERNS = [
 def analyze_log(path: str) -> dict:
     if not os.path.exists(path):
         return {"ok": False, "err": f"log not found: {path}"}
-    lines = open(path, encoding="utf-8", errors="replace").read().splitlines()
+    with open(path, encoding="utf-8", errors="replace") as f:
+        lines = f.read().splitlines()
     hits = []
     for sev, key, pat, fix in LOG_PATTERNS:
         rx = re.compile(pat, re.I)
@@ -633,7 +646,8 @@ def scan_mods(mod_dir: str) -> dict:
                 big_assets.append({"file": rel, "mb": round(sz_mb, 2)})
             if ext == ".xml":
                 try:
-                    raw_x = open(fp, "rb").read()
+                    with open(fp, "rb") as xf:
+                        raw_x = xf.read()
                     if raw_x.startswith((b"\xff\xfe", b"\xfe\xff")) or (b"\x00" in raw_x[:120] and len(raw_x) > 8):
                         xtxt = raw_x.decode("utf-16", errors="replace")
                     elif raw_x.startswith(b"\xef\xbb\xbf"):
@@ -644,7 +658,11 @@ def scan_mods(mod_dir: str) -> dict:
                 except (ET.ParseError, OSError) as e:
                     bad_xml.append({"file": rel, "err": str(e)})
             if ext in (".lua", ".js", ".cs"):
-                txt = open(fp, encoding="utf-8", errors="replace").read()
+                try:
+                    with open(fp, encoding="utf-8", errors="replace") as sf:
+                        txt = sf.read()
+                except OSError:
+                    continue
                 if re.search(r"Citizen\.Wait\(\s*0\s*\)|while\s+true\s+do[\s\S]{0,120}Wait\(0\)|(?:Update|FixedUpdate|LateUpdate)\(\)[\s\S]{0,160}GetComponent", txt):
                     script_bloat.append({"file": rel, "issue": "Tight 0ms/per-frame loop or uncached GetComponent in mod script"})
     case_collisions = [v for v in by_lower.values() if len(v) > 1]
@@ -693,17 +711,24 @@ def compare_screenshots(before_path: str, after_path: str) -> dict:
         from PIL import Image
     except ImportError:
         return {"ok": False, "err": "PIL + numpy required for PNG/JPG comparison"}
-    a = np.asarray(Image.open(before_path).convert("RGB"), dtype=np.float32) / 255.0
-    b_im = Image.open(after_path).convert("RGB")
-    if b_im.size != (a.shape[1], a.shape[0]):
-        b_im = b_im.resize((a.shape[1], a.shape[0]), Image.Resampling.BILINEAR)
-    b = np.asarray(b_im, dtype=np.float32) / 255.0
+    try:
+        with Image.open(before_path) as im_a:
+            a = np.asarray(im_a.convert("RGB"), dtype=np.float32) / 255.0
+        with Image.open(after_path) as im_b:
+            b_im = im_b.convert("RGB")
+            if b_im.size != (a.shape[1], a.shape[0]):
+                b_im = b_im.resize((a.shape[1], a.shape[0]), Image.Resampling.BILINEAR)
+            b = np.asarray(b_im, dtype=np.float32) / 255.0
+    except OSError as e:
+        return {"ok": False, "err": f"failed to open image: {e}"}
     mse = float(np.mean((a - b) ** 2))
     psnr = 99.0 if mse < 1e-10 else round(10.0 * math.log10(1.0 / mse), 2)
     la = 0.2126 * a[..., 0] + 0.7152 * a[..., 1] + 0.0722 * a[..., 2]
     lb = 0.2126 * b[..., 0] + 0.7152 * b[..., 1] + 0.0722 * b[..., 2]
 
     def lap_var(lum):
+        if lum.shape[0] < 3 or lum.shape[1] < 3:
+            return 0.0
         c = lum[1:-1, 1:-1]
         lap = -4 * c + lum[:-2, 1:-1] + lum[2:, 1:-1] + lum[1:-1, :-2] + lum[1:-1, 2:]
         return float(np.var(lap))
@@ -824,7 +849,8 @@ def build_launch_opts(game: str = "generic", target_fps: int = 60, fsr: bool = F
 def audit_mem_tune() -> dict:
     def _rd(p: str) -> str | None:
         try:
-            return open(p, encoding="utf-8", errors="ignore").read().strip()
+            with open(p, encoding="utf-8", errors="ignore") as f:
+                return f.read().strip()
         except OSError:
             return None
 
@@ -898,35 +924,67 @@ def scan_shader_caches() -> dict:
 
 
 def check_thermals() -> dict:
-    zones = {}
-    max_c = 0.0
-    for tz in sorted(glob.glob("/sys/class/thermal/thermal_zone*")):
+    if platform.system() != "Linux":
+        return {
+            "ok": True,
+            "ac_online": None,
+            "governor": "unknown",
+            "peak_cpu_c": None,
+            "zones_c": {},
+            "findings": [{"sev": "INFO", "issue": f"Thermal/power sysfs check is Linux-only ({platform.system()} detected).", "fix": "Use `facet-clock-tune status` for OS-native power/thermal guidance."}],
+        }
+
+    def _rd(p: str) -> str | None:
         try:
-            tt = open(os.path.join(tz, "type")).read().strip()
-            tv = int(open(os.path.join(tz, "temp")).read().strip()) / 1000.0
+            with open(p, encoding="utf-8", errors="ignore") as f:
+                return f.read().strip()
+        except OSError:
+            return None
+
+    zones = {}
+    max_c: float | None = None
+    for tz in sorted(glob.glob("/sys/class/thermal/thermal_zone*")):
+        tt = _rd(os.path.join(tz, "type"))
+        raw_t = _rd(os.path.join(tz, "temp"))
+        if not tt or not raw_t:
+            continue
+        try:
+            tv = int(raw_t) / 1000.0
             if 0 < tv < 130:
                 zones[tt] = round(tv, 1)
-                if any(k in tt.lower() for k in ("x86_pkg", "tcpu", "tctl", "core")):
-                    max_c = max(max_c, tv)
-        except (OSError, ValueError):
+                if any(k in tt.lower() for k in ("x86_pkg", "tcpu", "tctl", "core", "k10temp")):
+                    max_c = max(max_c or 0.0, tv)
+        except ValueError:
             pass
-    ac = any(
-        os.path.exists(p) and open(p).read().strip() == "1"
-        for p in glob.glob("/sys/class/power_supply/*/online")
-    )
-    gov = "unknown"
-    try:
-        gov = open("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor").read().strip()
-    except OSError:
-        pass
+    for hw in sorted(glob.glob("/sys/class/hwmon/hwmon*")):
+        hname = (_rd(os.path.join(hw, "name")) or "").lower()
+        if not any(k in hname for k in ("coretemp", "k10temp", "zenpower", "cpu_thermal", "acpitz", "amdgpu")):
+            continue
+        for tinp in sorted(glob.glob(f"{hw}/temp*_input")):
+            raw_t = _rd(tinp)
+            if not raw_t:
+                continue
+            try:
+                tv = int(raw_t) / 1000.0
+                if not (0 < tv < 130):
+                    continue
+                lbl = _rd(tinp.replace("_input", "_label")) or os.path.basename(tinp).replace("_input", "")
+                zones[f"{hname}:{lbl}"] = round(tv, 1)
+                if any(k in hname for k in ("coretemp", "k10temp", "zenpower", "cpu_thermal")):
+                    if any(k in lbl.lower() for k in ("package", "tctl", "tdie", "temp1")) or max_c is None:
+                        max_c = max(max_c or 0.0, tv)
+            except ValueError:
+                pass
+    ac = any((_rd(p) == "1") for p in glob.glob("/sys/class/power_supply/*/online"))
+    gov = _rd("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor") or "unknown"
     findings = []
-    if max_c >= 88:
+    if max_c is not None and max_c >= 88:
         findings.append({"sev": "P0", "issue": f"CPU thermal throttling zone ({max_c:.1f}°C)!", "fix": "Cap FPS, lower PL1/volumetrics, elevate laptop or clean vents."})
-    elif max_c >= 78:
+    elif max_c is not None and max_c >= 78:
         findings.append({"sev": "P1", "issue": f"CPU running warm ({max_c:.1f}°C).", "fix": "Use ac_balanced in facet-clock-tune or cap FPS cleanly."})
     if not ac:
         findings.append({"sev": "INFO", "issue": "Running on battery (clocks/boosts may be throttled).", "fix": "Plug in AC/USB-PD for sustained gaming clocks."})
-    return {"ok": True, "ac_online": ac, "governor": gov, "peak_cpu_c": round(max_c, 1), "zones_c": zones, "findings": findings}
+    return {"ok": True, "ac_online": ac, "governor": gov, "peak_cpu_c": round(max_c, 1) if max_c is not None else None, "zones_c": zones, "findings": findings}
 
 
 def generate_html_report(out_path: str, config_file: str | None = None, game: str = "eldenring") -> dict:
@@ -937,7 +995,7 @@ def generate_html_report(out_path: str, config_file: str | None = None, game: st
     sc = scan_shader_caches()
     fc = find_configs()
     lo = build_launch_opts(game=game, target_fps=60 if game != "eldenring" else 45, fsr=si["integrated_gpu"])
-    cfg_res = analyze_config(config_file) if config_file and os.path.exists(config_file) else None
+    cfg_res = analyze_config(config_file, game=game) if config_file and os.path.exists(config_file) else None
 
     def _rows(items: list[dict]) -> str:
         if not items:
@@ -957,6 +1015,10 @@ def generate_html_report(out_path: str, config_file: str | None = None, game: st
     if cfg_res and cfg_res.get("ok"):
         cfg_html = f"<div class='card'><h2>Config Audit ({_h.escape(cfg_res['game'])} · {_h.escape(cfg_res['encoding'])})</h2><table><tr><th>Sev</th><th>Setting</th><th>Why</th></tr>{_rows(cfg_res['findings'])}</table></div>"
 
+    temp_val = th["peak_cpu_c"]
+    temp_str = f"{temp_val} °C" if temp_val is not None else "N/A"
+    temp_col = "#93a1b6" if temp_val is None else ("#ff4757" if temp_val >= 85 else "#2ed573")
+    pwr_str = "AC" if th["ac_online"] is True else ("BAT" if th["ac_online"] is False else "N/A")
     doc = f"""<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><title>Facet++ Game Optimization Report</title>
 <style>
@@ -973,8 +1035,8 @@ td,th{{text-align:left;padding:8px 10px;border-bottom:1px solid #1f2937}} code{{
 <div class="sub">{_h.escape(si['cpu'])} · {_h.escape(si['gpu'])}</div>
 <div class="grid">
   <div class="kpi"><div class="l">RAM</div><div class="v">{si['ram_avail_mb']} / {si['ram_total_mb']} MB</div></div>
-  <div class="kpi"><div class="l">CPU Temp</div><div class="v" style="color:{'#ff4757' if th['peak_cpu_c']>=85 else '#2ed573'}">{th['peak_cpu_c']} °C</div></div>
-  <div class="kpi"><div class="l">Power / Gov</div><div class="v">{'AC' if th['ac_online'] else 'BAT'} · {_h.escape(th['governor'])}</div></div>
+  <div class="kpi"><div class="l">CPU Temp</div><div class="v" style="color:{temp_col}">{temp_str}</div></div>
+  <div class="kpi"><div class="l">Power / Gov</div><div class="v">{pwr_str} · {_h.escape(th['governor'])}</div></div>
   <div class="kpi"><div class="l">Shader Cache</div><div class="v">{sc['total_mb']} MB</div></div>
 </div>
 <div class="card"><h2>Recommended Steam Launch Options ({_h.escape(game)})</h2><code>{_h.escape(lo['steam_launch_options'])}</code></div>
@@ -1068,7 +1130,7 @@ def main():
         if a.mod_dir:
             res["mods"] = scan_mods(a.mod_dir)
     print(json.dumps(res, indent=2))
-    if not res.get("ok"):
+    if not res.get("ok", True):
         sys.exit(1)
 
 

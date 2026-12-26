@@ -20,6 +20,7 @@ import json
 import os
 import platform
 import re
+import shlex
 import shutil
 import signal
 import subprocess
@@ -627,6 +628,22 @@ def compute_writes(
     return writes
 
 
+def _systemd_quote(val: str) -> str:
+    if any(ch.isspace() or ch in ('"', "\\", "$", "%") for ch in val):
+        escaped = val.replace("\\", "\\\\").replace('"', '\\"').replace("%", "%%").replace("$", "$$")
+        return f'"{escaped}"'
+    return val
+
+
+def _udev_run(script_path: Path, arg: str) -> str:
+    p = str(script_path)
+    if any(ch.isspace() or ch in ('"', "\\", "'") for ch in p):
+        cmd = f"{shlex.quote(p)} {shlex.quote(arg)}"
+        esc = cmd.replace("\\", "\\\\").replace('"', '\\"')
+        return f'RUN+="/bin/sh -c \'{esc.replace(chr(39), chr(39) + chr(92) + chr(39) + chr(39))}\'"'
+    return f'RUN+="{p} {arg}"'
+
+
 def apply_profile(
     profile_name: str,
     dry_run: bool = False,
@@ -659,7 +676,7 @@ def apply_profile(
     counts: dict[str, int] = {}
     for r in results:
         counts[r["status"]] = counts.get(r["status"], 0) + 1
-    sudo_hint = f"sudo {sys.executable} {os.path.abspath(__file__)} apply {profile_name}" if counts.get("permission_denied", 0) > 0 else None
+    sudo_hint = f"sudo {shlex.quote(sys.executable)} {shlex.quote(os.path.abspath(__file__))} apply {profile_name}" if counts.get("permission_denied", 0) > 0 else None
     return {
         "ok": counts.get("permission_denied", 0) == 0 or dry_run,
         "requested_profile": profile_name,
@@ -690,16 +707,16 @@ def run_daemon(args: argparse.Namespace) -> int:
     try:
         while not stop:
             pwr = read_power_state()
-            temp = read_live_clocks(topo).get("pkg_temp_c") or 0.0
-            if args.thermal_limit > 0:
-                if temp >= args.thermal_limit:
+            pkg_t = read_live_clocks(topo).get("pkg_temp_c")
+            if args.thermal_limit > 0 and pkg_t is not None:
+                if pkg_t >= args.thermal_limit:
                     throttled = True
-                elif throttled and temp <= (args.thermal_limit - 6.0):
+                elif throttled and pkg_t <= (args.thermal_limit - 6.0):
                     throttled = False
             target = ("ac_balanced" if throttled else args.ac_profile) if pwr["ac_online"] else args.bat_profile
             if target != last_profile:
                 res = apply_profile(target, dry_run=args.dry_run, pl1_override=args.pl1_w if pwr["ac_online"] and not throttled else None, pl2_override=args.pl2_w if pwr["ac_online"] else None, gpu_min_override=args.gpu_min, preserve_gpu_min=not args.set_gpu_min, thermal_limit_c=args.thermal_limit)
-                print(json.dumps({"ts": datetime.datetime.now().isoformat(timespec="seconds"), "event": "switch", "power": pwr["power_mode"], "battery_pct": pwr["battery_pct"], "temp_c": temp, "thermal_throttled": throttled, "profile": res["effective_profile"], "summary": res["summary"]}), flush=True)
+                print(json.dumps({"ts": datetime.datetime.now().isoformat(timespec="seconds"), "event": "switch", "power": pwr["power_mode"], "battery_pct": pwr["battery_pct"], "temp_c": pkg_t, "thermal_throttled": throttled, "profile": res["effective_profile"], "summary": res["summary"]}), flush=True)
                 last_profile = target
             time.sleep(max(0.5, args.poll))
     finally:
@@ -709,10 +726,11 @@ def run_daemon(args: argparse.Namespace) -> int:
 
 
 def export_rules(out_dir: str, ac_profile: str, bat_profile: str, thermal_limit: float) -> dict:
-    out = Path(out_dir)
+    out = Path(out_dir).resolve()
     out.mkdir(parents=True, exist_ok=True)
     script_abs = os.path.abspath(__file__)
     py_abs = sys.executable
+    p_sh, p_svc, p_udev, p_un = out / "facet-clock-switch.sh", out / "facet-clock-tune.service", out / "99-facet-clock-tune.rules", out / "uninstall.sh"
     helper_sh = f"""#!/usr/bin/env bash
 set -euo pipefail
 MODE="${{1:-auto}}"
@@ -723,24 +741,26 @@ if [[ "$MODE" == "auto" ]]; then
   done
   [[ "$ONLINE" == "1" ]] && MODE="{ac_profile}" || MODE="{bat_profile}"
 fi
-exec {py_abs} "{script_abs}" apply "$MODE" --thermal-limit {thermal_limit}
+exec {shlex.quote(py_abs)} {shlex.quote(script_abs)} apply "$MODE" --thermal-limit {thermal_limit}
 """
+    sd_py = _systemd_quote(py_abs)
+    sd_sc = _systemd_quote(script_abs)
     unit_svc = f"""[Unit]
 Description=Facet++ Universal AC/Battery CPU & GPU Power Tuner
 After=multi-user.target
 
 [Service]
 Type=simple
-ExecStart={py_abs} {script_abs} daemon --ac-profile {ac_profile} --bat-profile {bat_profile} --thermal-limit {thermal_limit} --poll 2.0
-ExecStopPost={py_abs} {script_abs} apply bat_balanced --allow-ac-on-battery
+ExecStart={sd_py} {sd_sc} daemon --ac-profile {ac_profile} --bat-profile {bat_profile} --thermal-limit {thermal_limit} --poll 2.0
+ExecStopPost={sd_py} {sd_sc} apply bat_balanced --allow-ac-on-battery
 Restart=on-failure
 RestartSec=3
 
 [Install]
 WantedBy=multi-user.target
 """
-    udev_rule = f"""SUBSYSTEM=="power_supply", ENV{{POWER_SUPPLY_ONLINE}}=="1", RUN+="{out / 'facet-clock-switch.sh'} {ac_profile}"
-SUBSYSTEM=="power_supply", ENV{{POWER_SUPPLY_ONLINE}}=="0", RUN+="{out / 'facet-clock-switch.sh'} {bat_profile}"
+    udev_rule = f"""SUBSYSTEM=="power_supply", ENV{{POWER_SUPPLY_ONLINE}}=="1", {_udev_run(p_sh, ac_profile)}
+SUBSYSTEM=="power_supply", ENV{{POWER_SUPPLY_ONLINE}}=="0", {_udev_run(p_sh, bat_profile)}
 """
     un_sh = """#!/usr/bin/env bash
 set -euo pipefail
@@ -749,7 +769,6 @@ systemctl daemon-reload 2>/dev/null || true
 udevadm control --reload-rules 2>/dev/null || true
 echo "Removed facet-clock-tune rules."
 """
-    p_sh, p_svc, p_udev, p_un = out / "facet-clock-switch.sh", out / "facet-clock-tune.service", out / "99-facet-clock-tune.rules", out / "uninstall.sh"
     p_sh.write_text(helper_sh, encoding="utf-8"); p_sh.chmod(0o755)
     p_svc.write_text(unit_svc, encoding="utf-8")
     p_udev.write_text(udev_rule, encoding="utf-8")
