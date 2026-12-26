@@ -1,7 +1,9 @@
 #ifndef GEM_RT_H
 #define GEM_RT_H
 
-#define _POSIX_C_SOURCE 200809L
+#ifndef _POSIX_C_SOURCE
+#  define _POSIX_C_SOURCE 200809L
+#endif
 #include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -19,17 +21,26 @@ typedef struct {
 
 static inline GemArena gem_arena_create(size_t cap) {
     GemArena a;
-    size_t aligned = (cap + 15u) & ~15u;
-    a.base = (uint8_t*)calloc(1, aligned ? aligned : 16);
-    a.cap = aligned;
+    if (cap > SIZE_MAX - 15u) {
+        a.base = NULL;
+        a.cap = 0;
+        a.used = 0;
+        a.epoch = 0;
+        return a;
+    }
+    size_t aligned = (cap + (size_t)15u) & ~(size_t)15u;
+    size_t alloc_sz = aligned ? aligned : 16u;
+    a.base = (uint8_t*)calloc(1, alloc_sz);
+    a.cap = a.base ? alloc_sz : 0u;
     a.used = 0;
     a.epoch = 0;
     return a;
 }
 
 static inline void* gem_arena_alloc(GemArena* a, size_t bytes) {
-    size_t need = (bytes + 15u) & ~15u;
-    if (!a || !a->base || a->used + need > a->cap) return NULL;
+    if (!a || !a->base || bytes > SIZE_MAX - 15u) return NULL;
+    size_t need = (bytes + (size_t)15u) & ~(size_t)15u;
+    if (a->used > a->cap || need > a->cap - a->used) return NULL;
     void* ptr = a->base + a->used;
     a->used += need;
     return ptr;
@@ -54,6 +65,9 @@ typedef struct {
 static inline GemEcsSoA gem_ecs_alloc(GemArena* a, uint32_t cap) {
     GemEcsSoA e;
     memset(&e, 0, sizeof(e));
+#if UINT32_MAX > (SIZE_MAX / 4u)
+    if ((size_t)cap > SIZE_MAX / sizeof(float)) return e;
+#endif
     size_t fbytes = (size_t)cap * sizeof(float);
     e.px = (float*)gem_arena_alloc(a, fbytes);
     e.py = (float*)gem_arena_alloc(a, fbytes);
@@ -70,6 +84,7 @@ static inline GemEcsSoA gem_ecs_alloc(GemArena* a, uint32_t cap) {
 }
 
 static inline void gem_ecs_integrate(GemEcsSoA* e, float dt) {
+    if (!e) return;
     for (uint32_t i = 0; i < e->count; ++i) {
         e->px[i] += e->vx[i] * dt;
         e->py[i] += e->vy[i] * dt;
@@ -78,6 +93,7 @@ static inline void gem_ecs_integrate(GemEcsSoA* e, float dt) {
 }
 
 static inline void gem_ecs_wrap(GemEcsSoA* e, float bound) {
+    if (!e) return;
     for (uint32_t i = 0; i < e->count; ++i) {
         if (e->px[i] > bound) e->px[i] = -bound;
         else if (e->px[i] < -bound) e->px[i] = bound;
@@ -87,6 +103,7 @@ static inline void gem_ecs_wrap(GemEcsSoA* e, float bound) {
 }
 
 static inline uint32_t gem_ecs_count_overlaps(const GemEcsSoA* e) {
+    if (!e) return 0u;
     uint32_t hits = 0;
     for (uint32_t i = 0; i < e->count; ++i) {
         for (uint32_t j = i + 1; j < e->count; ++j) {
@@ -131,6 +148,7 @@ static inline float gem_bvh_raycast(
     float maxd
 ) {
     float best = -1.0f;
+    if (!e) return best;
     for (uint32_t i = 0; i < e->count; ++i) {
         float h = gem_ray_aabb(
             ox, oy, oz, dx, dy, dz,
@@ -144,7 +162,11 @@ static inline float gem_bvh_raycast(
 
 static inline double gem_now_ms(void) {
     struct timespec ts;
+#if defined(CLOCK_MONOTONIC)
     clock_gettime(CLOCK_MONOTONIC, &ts);
+#else
+    timespec_get(&ts, TIME_UTC);
+#endif
     return (double)ts.tv_sec * 1000.0 + (double)ts.tv_nsec * 1e-6;
 }
 

@@ -10,6 +10,10 @@
 #define GEM_CAP_INPUT_INJECT 8u
 #define GEM_CAP_IPC          16u
 #define GEM_CAP_AUDIO        32u
+#define GEM_CAP_NET          64u
+#define GEM_CAP_FS_RO        128u
+#define GEM_CAP_FS_RW        256u
+#define GEM_CAP_GPU          512u
 
 /* Overlay window flags matching spec `ow <w> <h> <flags>` */
 #define GEM_OVL_TRANSPARENT   1u

@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased (main)
+- **C11 runtime overflow/NULL hardening & adapter opcode accuracy (`runtime/`, `adapters/`, `llms.txt`):**
+  - `runtime/gem_rt.h`: fixed **64-bit `~15u` truncation bug** (`~(size_t)15u` — previously `~15u` zero-extended to `0x00000000FFFFFFF0`, letting allocations `>= 4 GiB` bypass bounds checks!), prevented `size_t` wraparound in `gem_arena_create`, `gem_arena_alloc`, and 32-bit `gem_ecs_alloc`, verified `calloc` result, added ISO C11 `timespec_get` fallback in `gem_now_ms()`, and added `NULL` guards to `gem_ecs_integrate`, `gem_ecs_wrap`, `gem_ecs_count_overlaps`, and `gem_bvh_raycast`.
+  - `runtime/gem_os_overlay.h`: added `GEM_CAP_NET` (`64`), `GEM_CAP_FS_RO` (`128`), `GEM_CAP_FS_RW` (`256`), and `GEM_CAP_GPU` (`512`) matching `facetc doc --json`.
+  - `adapters/SYSTEM_PROMPT.md` & `llms.txt`: replaced inaccurate opcode examples (`M`/`T`/`me`/`rd`) with real opcodes from `facetc doc --json` (`m`/`E`/`gm`/`rw`), added `outline`/`disasm`/`test`, `facet-lift` C++/Rust/WGSL extensions, `--vision`, and `.fpp`/`.gpp` labeling.
 - **Hero-kit import crash & `setup.py` safety fixes (`facet_blender_hero_kit.py`, `setup.py`):**
   - `facet_blender_hero_kit.py`: fixed `ModuleNotFoundError` (`import gem_tex_gen` → `facet_tex_gen` with legacy fallback), made default `tex_dir` cross-OS (`tempfile.gettempdir()`), replaced `Gem*` modifier names with `Facet*`, guarded malformed hex in `hex_to_linear_rgb`, clamped `chunks >= 1`, and guarded empty `meshes` bounds in `finalize_and_export`.
   - `setup.py`: fixed **`re.sub` Windows-path crash** in `_upsert_fenced_md()` (`lambda _m: block` avoids `\U` backreference errors), added `shlex.quote` for POSIX shims, rejected zip symlinks in `_safe_extract_zip()`, guarded `--uninstall` against unsafe `FACETPP_HOME` targets, handled invalid `--manual-app` cleanly, and warned on unknown `--apps` IDs.
