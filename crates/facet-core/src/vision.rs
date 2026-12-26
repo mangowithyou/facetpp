@@ -12,8 +12,10 @@ pub struct ImageBuffer {
 
 impl ImageBuffer {
     pub fn new(w: usize, h: usize, clear: [f32; 4]) -> Self {
-        let mut rgba = Vec::with_capacity(w * h * 4);
-        for _ in 0..(w * h) {
+        let px_count = w.checked_mul(h).expect("ImageBuffer dimensions overflow");
+        let rgba_len = px_count.checked_mul(4).expect("ImageBuffer RGBA overflow");
+        let mut rgba = Vec::with_capacity(rgba_len);
+        for _ in 0..px_count {
             rgba.extend_from_slice(&clear);
         }
         Self { w, h, rgba }
@@ -37,7 +39,13 @@ impl ImageBuffer {
     }
 
     pub fn write_ppm_p6(&self, path: &Path) -> Result<(), String> {
-        let mut bytes = Vec::with_capacity(self.w * self.h * 3 + 32);
+        let cap = self
+            .w
+            .checked_mul(self.h)
+            .and_then(|p| p.checked_mul(3))
+            .ok_or("PPM output dimensions overflow")?
+            .saturating_add(32);
+        let mut bytes = Vec::with_capacity(cap);
         bytes.extend_from_slice(format!("P6\n{} {}\n255\n", self.w, self.h).as_bytes());
         for px in self.rgba.chunks_exact(4) {
             let r = (px[0].clamp(0.0, 1.0) * 255.0) as u8;
@@ -92,10 +100,11 @@ impl ImageBuffer {
                 pos += 1;
             }
             let need = px_count.checked_mul(3).ok_or("PPM payload overflow")?;
-            if pos + need > data.len() {
+            let end = pos.checked_add(need).ok_or("PPM payload offset overflow")?;
+            if end > data.len() {
                 return Err("Truncated PPM P6 pixel payload".into());
             }
-            for chunk in data[pos..pos + need].chunks_exact(3) {
+            for chunk in data[pos..end].chunks_exact(3) {
                 rgba.push(chunk[0] as f32 / maxv);
                 rgba.push(chunk[1] as f32 / maxv);
                 rgba.push(chunk[2] as f32 / maxv);
@@ -156,7 +165,8 @@ impl ImageReport {
 }
 
 pub fn analyze_image(img: &ImageBuffer) -> ImageReport {
-    let n = (img.w * img.h).max(1);
+    let px_count = img.w.checked_mul(img.h).expect("image dimensions overflow");
+    let n = px_count.max(1);
     let mut sum_r = 0.0f64;
     let mut sum_g = 0.0f64;
     let mut sum_b = 0.0f64;
@@ -166,9 +176,9 @@ pub fn analyze_image(img: &ImageBuffer) -> ImageReport {
     let mut l_max = f32::NEG_INFINITY;
     let mut hist = [0u32; 16];
     let mut nan_pixels = 0u32;
-    let mut luma_map = vec![0.0f32; img.w * img.h];
+    let mut luma_map = vec![0.0f32; px_count];
 
-    for (i, px) in img.rgba.chunks_exact(4).enumerate() {
+    for (i, px) in img.rgba.chunks_exact(4).take(px_count).enumerate() {
         if !px[0].is_finite() || !px[1].is_finite() || !px[2].is_finite() || !px[3].is_finite() {
             nan_pixels += 1;
             continue;
@@ -290,6 +300,7 @@ pub fn diff_images(a: &ImageBuffer, b: &ImageBuffer) -> DiffReport {
     let mut sum_x2 = 0.0f64;
     let mut sum_y2 = 0.0f64;
     let mut sum_xy = 0.0f64;
+    let mut valid_luma = 0u64;
     let mut changed = 0u64;
     let mut min_x = w;
     let mut min_y = h;
@@ -300,19 +311,31 @@ pub fn diff_images(a: &ImageBuffer, b: &ImageBuffer) -> DiffReport {
         for x in 0..w {
             let pa = a.get_pixel(x, y);
             let pb = b.get_pixel(x, y);
-            let dr = (pa[0] - pb[0]) as f64;
-            let dg = (pa[1] - pb[1]) as f64;
-            let db = (pa[2] - pb[2]) as f64;
-            let d2 = (dr * dr + dg * dg + db * db) / 3.0;
+            let finite = pa[0].is_finite()
+                && pa[1].is_finite()
+                && pa[2].is_finite()
+                && pb[0].is_finite()
+                && pb[1].is_finite()
+                && pb[2].is_finite();
+            let d2 = if finite {
+                let dr = (pa[0] - pb[0]) as f64;
+                let dg = (pa[1] - pb[1]) as f64;
+                let db = (pa[2] - pb[2]) as f64;
+                let v = (dr * dr + dg * dg + db * db) / 3.0;
+                let la = (0.2126 * pa[0] + 0.7152 * pa[1] + 0.0722 * pa[2]) as f64;
+                let lb = (0.2126 * pb[0] + 0.7152 * pb[1] + 0.0722 * pb[2]) as f64;
+                sum_x += la;
+                sum_y += lb;
+                sum_x2 += la * la;
+                sum_y2 += lb * lb;
+                sum_xy += la * lb;
+                valid_luma += 1;
+                v
+            } else {
+                1.0
+            };
             sum_sq += d2;
-            let la = (0.2126 * pa[0] + 0.7152 * pa[1] + 0.0722 * pa[2]) as f64;
-            let lb = (0.2126 * pb[0] + 0.7152 * pb[1] + 0.0722 * pb[2]) as f64;
-            sum_x += la;
-            sum_y += lb;
-            sum_x2 += la * la;
-            sum_y2 += lb * lb;
-            sum_xy += la * lb;
-            if d2.sqrt() > 0.025 {
+            if !finite || d2.sqrt() > 0.025 {
                 changed += 1;
                 if x < min_x {
                     min_x = x;
@@ -336,15 +359,25 @@ pub fn diff_images(a: &ImageBuffer, b: &ImageBuffer) -> DiffReport {
     } else {
         (-10.0 * (mse as f64).log10()) as f32
     };
-    let mux = sum_x / total;
-    let muy = sum_y / total;
-    let varx = (sum_x2 / total - mux * mux).max(0.0);
-    let vary = (sum_y2 / total - muy * muy).max(0.0);
-    let cov = sum_xy / total - mux * muy;
-    let c1 = 0.0001f64;
-    let c2 = 0.0009f64;
-    let ssim = ((2.0 * mux * muy + c1) * (2.0 * cov + c2))
-        / ((mux * mux + muy * muy + c1) * (varx + vary + c2));
+    let ssim = if valid_luma == 0 {
+        0.0
+    } else {
+        let lt = valid_luma as f64;
+        let mux = sum_x / lt;
+        let muy = sum_y / lt;
+        let varx = (sum_x2 / lt - mux * mux).max(0.0);
+        let vary = (sum_y2 / lt - muy * muy).max(0.0);
+        let cov = sum_xy / lt - mux * muy;
+        let c1 = 0.0001f64;
+        let c2 = 0.0009f64;
+        let val = ((2.0 * mux * muy + c1) * (2.0 * cov + c2))
+            / ((mux * mux + muy * muy + c1) * (varx + vary + c2));
+        if val.is_finite() {
+            val.clamp(-1.0, 1.0)
+        } else {
+            0.0
+        }
+    };
 
     let aabb = if changed > 0 {
         [min_x, min_y, max_x, max_y]
@@ -406,11 +439,18 @@ impl MeshData {
                 "f" if parts.len() >= 4 => {
                     let parse_idx = |tok: &str| -> u32 {
                         let first = tok.split('/').next().unwrap_or("1");
-                        let idx: i32 = first.parse().unwrap_or(1);
+                        let idx: i64 = first.parse().unwrap_or(0);
                         if idx > 0 {
-                            (idx - 1) as u32
+                            (idx - 1).min(u32::MAX as i64) as u32
+                        } else if idx < 0 {
+                            let resolved = (verts.len() as i64).saturating_add(idx);
+                            if resolved >= 0 {
+                                resolved.min(u32::MAX as i64) as u32
+                            } else {
+                                u32::MAX
+                            }
                         } else {
-                            (verts.len() as i32 + idx).max(0) as u32
+                            u32::MAX
                         }
                     };
                     let i0 = parse_idx(parts[1]);
@@ -546,13 +586,22 @@ pub fn analyze_mesh(m: &MeshData, lod_ref_tris: Option<usize>) -> MeshReport {
     }
 
     let uv_cov = if !m.uvs.is_empty() {
+        let mut any_uv = false;
         for uv in &m.uvs {
+            if !uv[0].is_finite() || !uv[1].is_finite() {
+                continue;
+            }
+            any_uv = true;
             uv_min[0] = uv_min[0].min(uv[0]);
             uv_min[1] = uv_min[1].min(uv[1]);
             uv_max[0] = uv_max[0].max(uv[0]);
             uv_max[1] = uv_max[1].max(uv[1]);
         }
-        (uv_max[0] - uv_min[0]).clamp(0.0, 1.0) * (uv_max[1] - uv_min[1]).clamp(0.0, 1.0)
+        if any_uv {
+            (uv_max[0] - uv_min[0]).clamp(0.0, 1.0) * (uv_max[1] - uv_min[1]).clamp(0.0, 1.0)
+        } else {
+            0.0
+        }
     } else {
         0.0
     };
@@ -679,5 +728,23 @@ mod tests {
         let _ = fs::write(&p_big, b"P6\n50000 50000\n255\n");
         assert!(ImageBuffer::read_ppm(&p_big).is_err());
         let _ = fs::remove_file(&p_big);
+    }
+
+    #[test]
+    fn test_diff_images_handles_nan_and_obj_bad_indices() {
+        let mut a = ImageBuffer::new(2, 2, [0.5, 0.5, 0.5, 1.0]);
+        let b = ImageBuffer::new(2, 2, [0.5, 0.5, 0.5, 1.0]);
+        a.set_pixel(0, 0, [f32::NAN, 0.5, 0.5, 1.0]);
+        let diff = diff_images(&a, &b);
+        assert!(diff.mse.is_finite() && diff.psnr.is_finite() && diff.ssim_lite.is_finite());
+        assert!(diff.changed_pct >= 24.9);
+
+        let p_obj = std::env::temp_dir().join("facet_bad_idx.obj");
+        let _ = fs::write(&p_obj, "v 0 0 0\nv 1 0 0\nv 0 1 0\nvt nan 0\nvt 1 1\nvt 0 0\nf 0 1 2\nf -999999999 1 2\n");
+        let m = MeshData::load_obj(1, &p_obj).unwrap();
+        let _ = fs::remove_file(&p_obj);
+        let rep = analyze_mesh(&m, None);
+        assert_eq!(rep.degen, 2);
+        assert!(rep.uv_cov > 0.99);
     }
 }

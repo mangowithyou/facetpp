@@ -26,9 +26,22 @@ fn put_f64(b: &mut Vec<u8>, v: f64) {
     b.extend_from_slice(&v.to_le_bytes());
 }
 fn put_str(b: &mut Vec<u8>, s: &str) {
-    let bytes = s.as_bytes();
-    put_u16(b, bytes.len() as u16);
-    b.extend_from_slice(bytes);
+    let mut end = s.len().min(u16::MAX as usize);
+    while end > 0 && !s.is_char_boundary(end) {
+        end -= 1;
+    }
+    put_u16(b, end as u16);
+    b.extend_from_slice(&s.as_bytes()[..end]);
+}
+
+fn check_count(rem: usize, count: usize, min_bytes: usize, label: &str) -> Result<(), String> {
+    if count > rem / min_bytes {
+        return Err(format!(
+            "GEMB {} count {} exceeds remaining {} bytes",
+            label, count, rem
+        ));
+    }
+    Ok(())
 }
 
 struct Reader<'a> {
@@ -94,14 +107,18 @@ impl<'a> Reader<'a> {
     }
     fn str(&mut self) -> Result<String, String> {
         let len = self.u16()? as usize;
-        if self.pos + len > self.data.len() {
+        let end = self.pos.checked_add(len).ok_or("str offset overflow")?;
+        if end > self.data.len() {
             return Err("EOF reading str".into());
         }
-        let s = std::str::from_utf8(&self.data[self.pos..self.pos + len])
+        let s = std::str::from_utf8(&self.data[self.pos..end])
             .map_err(|e| e.to_string())?
             .to_string();
-        self.pos += len;
+        self.pos = end;
         Ok(s)
+    }
+    fn remaining(&self) -> usize {
+        self.data.len().saturating_sub(self.pos)
     }
 }
 
@@ -123,33 +140,38 @@ pub fn encode_gemb(prog: &Program) -> Vec<u8> {
     }
 
     // Strings
-    for (id, s) in &prog.strings {
+    let n_str = prog.strings.len().min(u16::MAX as usize);
+    for (id, s) in prog.strings.iter().take(n_str) {
         put_u32(&mut body, *id);
         put_str(&mut body, s);
     }
 
     // Arenas
-    for a in &prog.arenas {
+    let n_arena = prog.arenas.len().min(u16::MAX as usize);
+    for a in prog.arenas.iter().take(n_arena) {
         put_u32(&mut body, a.id);
-        put_u32(&mut body, a.bytes as u32);
+        put_u32(&mut body, a.bytes.min(u32::MAX as usize) as u32);
         put_u8(&mut body, a.kind);
-        put_u32(&mut body, a.budget_bytes.unwrap_or(0) as u32);
+        put_u32(&mut body, a.budget_bytes.unwrap_or(0).min(u32::MAX as usize) as u32);
     }
 
     // ECS tables
-    for t in &prog.ecs_tables {
+    let n_tbl = prog.ecs_tables.len().min(u16::MAX as usize);
+    for t in prog.ecs_tables.iter().take(n_tbl) {
         put_u32(&mut body, t.id);
-        put_u32(&mut body, t.cap as u32);
+        put_u32(&mut body, t.cap.min(u32::MAX as usize) as u32);
         put_u32(&mut body, t.arena_id);
-        put_u8(&mut body, t.cols.len() as u8);
-        for &c in &t.cols {
+        let n_cols = t.cols.len().min(u8::MAX as usize);
+        put_u8(&mut body, n_cols as u8);
+        for &c in t.cols.iter().take(n_cols) {
             put_u8(&mut body, c as u8);
         }
     }
 
     // Meshes
-    put_u16(&mut body, prog.meshes.len() as u16);
-    for m in &prog.meshes {
+    let n_mesh = prog.meshes.len().min(u16::MAX as usize);
+    put_u16(&mut body, n_mesh as u16);
+    for m in prog.meshes.iter().take(n_mesh) {
         put_u32(&mut body, m.id);
         put_u8(&mut body, m.kind);
         put_u32(&mut body, m.arena_id);
@@ -159,8 +181,9 @@ pub fn encode_gemb(prog: &Program) -> Vec<u8> {
     }
 
     // Shaders
-    put_u16(&mut body, prog.shaders.len() as u16);
-    for s in &prog.shaders {
+    let n_shd = prog.shaders.len().min(u16::MAX as usize);
+    put_u16(&mut body, n_shd as u16);
+    for s in prog.shaders.iter().take(n_shd) {
         put_u32(&mut body, s.id);
         put_u8(&mut body, s.kind);
         put_i32(&mut body, s.roughness);
@@ -169,8 +192,9 @@ pub fn encode_gemb(prog: &Program) -> Vec<u8> {
     }
 
     // Lights
-    put_u16(&mut body, prog.lights.len() as u16);
-    for l in &prog.lights {
+    let n_light = prog.lights.len().min(u16::MAX as usize);
+    put_u16(&mut body, n_light as u16);
+    for l in prog.lights.iter().take(n_light) {
         put_u32(&mut body, l.id);
         put_u8(&mut body, l.kind);
         put_f32(&mut body, l.pos[0]);
@@ -210,19 +234,22 @@ pub fn encode_gemb(prog: &Program) -> Vec<u8> {
     }
 
     // Batches
-    put_u16(&mut body, prog.batches.len() as u16);
-    for &(t, m, s) in &prog.batches {
+    let n_batch = prog.batches.len().min(u16::MAX as usize);
+    put_u16(&mut body, n_batch as u16);
+    for &(t, m, s) in prog.batches.iter().take(n_batch) {
         put_u32(&mut body, t);
         put_u32(&mut body, m);
         put_u32(&mut body, s);
     }
 
     // Instruction stream (exact replayable bytecode)
-    put_u32(&mut body, prog.stmts.len() as u32);
-    for st in &prog.stmts {
+    let n_stmt = prog.stmts.len().min(u32::MAX as usize);
+    put_u32(&mut body, n_stmt as u32);
+    for st in prog.stmts.iter().take(n_stmt) {
         put_str(&mut body, &st.op);
-        put_u8(&mut body, st.args.len() as u8);
-        for a in &st.args {
+        let n_args = st.args.len().min(u8::MAX as usize);
+        put_u8(&mut body, n_args as u8);
+        for a in st.args.iter().take(n_args) {
             match a {
                 Atom::Int(v) => {
                     put_u8(&mut body, 0);
@@ -249,10 +276,10 @@ pub fn encode_gemb(prog: &Program) -> Vec<u8> {
     put_u16(&mut out, VERSION);
     put_u16(&mut out, prog.header.flags);
     put_u32(&mut out, prog.caps);
-    put_u16(&mut out, prog.strings.len() as u16);
-    put_u16(&mut out, prog.arenas.len() as u16);
-    put_u16(&mut out, prog.ecs_tables.len() as u16);
-    put_u16(&mut out, prog.fns.len() as u16);
+    put_u16(&mut out, n_str as u16);
+    put_u16(&mut out, n_arena as u16);
+    put_u16(&mut out, n_tbl as u16);
+    put_u16(&mut out, prog.fns.len().min(u16::MAX as usize) as u16);
     put_u32(&mut out, body.len() as u32);
     out.extend_from_slice(&body);
     let crc = crc32_ieee(&out);
@@ -298,10 +325,12 @@ pub fn decode_gemb(data: &[u8]) -> Result<Program, String> {
         None
     };
 
+    check_count(r.remaining(), n_str, 6, "strings")?;
     let mut strings = Vec::with_capacity(n_str);
     for _ in 0..n_str {
         strings.push((r.u32()?, r.str()?));
     }
+    check_count(r.remaining(), n_arena, 13, "arenas")?;
     let mut arenas = Vec::with_capacity(n_arena);
     for _ in 0..n_arena {
         let id = r.u32()?;
@@ -316,12 +345,14 @@ pub fn decode_gemb(data: &[u8]) -> Result<Program, String> {
             line: 0,
         });
     }
+    check_count(r.remaining(), n_tbl, 13, "ecs_tables")?;
     let mut ecs_tables = Vec::with_capacity(n_tbl);
     for _ in 0..n_tbl {
         let id = r.u32()?;
         let cap = r.u32()? as usize;
         let arena_id = r.u32()?;
         let nc = r.u8()? as usize;
+        check_count(r.remaining(), nc, 1, "ecs_cols")?;
         let mut cols = Vec::with_capacity(nc);
         for _ in 0..nc {
             cols.push(r.u8()? as char);
@@ -335,6 +366,7 @@ pub fn decode_gemb(data: &[u8]) -> Result<Program, String> {
         });
     }
     let n_mesh = r.u16()? as usize;
+    check_count(r.remaining(), n_mesh, 21, "meshes")?;
     let mut meshes = Vec::with_capacity(n_mesh);
     for _ in 0..n_mesh {
         meshes.push(MeshDecl {
@@ -347,6 +379,7 @@ pub fn decode_gemb(data: &[u8]) -> Result<Program, String> {
         });
     }
     let n_shd = r.u16()? as usize;
+    check_count(r.remaining(), n_shd, 17, "shaders")?;
     let mut shaders = Vec::with_capacity(n_shd);
     for _ in 0..n_shd {
         shaders.push(ShaderDecl {
@@ -359,6 +392,7 @@ pub fn decode_gemb(data: &[u8]) -> Result<Program, String> {
         });
     }
     let n_light = r.u16()? as usize;
+    check_count(r.remaining(), n_light, 21, "lights")?;
     let mut lights = Vec::with_capacity(n_light);
     for _ in 0..n_light {
         lights.push(LightDecl {
@@ -391,15 +425,18 @@ pub fn decode_gemb(data: &[u8]) -> Result<Program, String> {
         None
     };
     let n_batch = r.u16()? as usize;
+    check_count(r.remaining(), n_batch, 12, "batches")?;
     let mut batches = Vec::with_capacity(n_batch);
     for _ in 0..n_batch {
         batches.push((r.u32()?, r.u32()?, r.u32()?));
     }
     let n_stmt = r.u32()? as usize;
+    check_count(r.remaining(), n_stmt, 3, "stmts")?;
     let mut stmts = Vec::with_capacity(n_stmt);
     for idx in 0..n_stmt {
         let op = r.str()?;
         let na = r.u8()? as usize;
+        check_count(r.remaining(), na, 1, "args")?;
         let mut args = Vec::with_capacity(na);
         for _ in 0..na {
             let tag = r.u8()?;
@@ -601,6 +638,9 @@ pub fn extract_gemb_from_gwasm(data: &[u8]) -> Result<Vec<u8>, String> {
             }
             let b = d[*p];
             *p += 1;
+            if shift >= 35 || (shift == 28 && b > 0x0f) {
+                return Err("LEB128 u32 overflow".into());
+            }
             res |= ((b & 0x7f) as u32) << shift;
             if (b & 0x80) == 0 {
                 return Ok(res);
@@ -612,20 +652,94 @@ pub fn extract_gemb_from_gwasm(data: &[u8]) -> Result<Vec<u8>, String> {
         let sec_id = data[pos];
         pos += 1;
         let sec_len = read_leb(data, &mut pos)? as usize;
-        if pos + sec_len > data.len() {
+        let sec_end = pos.checked_add(sec_len).ok_or("WASM section length overflow")?;
+        if sec_end > data.len() {
             return Err("Truncated WASM section".into());
         }
         if sec_id == 0 {
             let mut np = pos;
             let name_len = read_leb(data, &mut np)? as usize;
-            if np + name_len <= pos + sec_len {
-                let name = std::str::from_utf8(&data[np..np + name_len]).unwrap_or("");
-                if name == "gempp.gemb" {
-                    return Ok(data[np + name_len..pos + sec_len].to_vec());
+            if let Some(name_end) = np.checked_add(name_len) {
+                if name_end <= sec_end {
+                    let name = std::str::from_utf8(&data[np..name_end]).unwrap_or("");
+                    if name == "gempp.gemb" {
+                        return Ok(data[name_end..sec_end].to_vec());
+                    }
                 }
             }
         }
-        pos += sec_len;
+        pos = sec_end;
     }
     Err("Custom section gempp.gemb not found".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::checker::compile_source;
+
+    #[test]
+    fn test_decode_gemb_rejects_forged_stmt_and_mesh_counts() {
+        let mut buf = Vec::new();
+        buf.extend_from_slice(MAGIC);
+        put_u16(&mut buf, VERSION);
+        put_u16(&mut buf, 0);
+        put_u32(&mut buf, 0);
+        put_u16(&mut buf, 0); // n_str
+        put_u16(&mut buf, 0); // n_arena
+        put_u16(&mut buf, 0); // n_tbl
+        put_u16(&mut buf, 0); // n_fn
+        put_u32(&mut buf, 0); // body_len
+        put_str(&mut buf, "x");
+        put_u32(&mut buf, 60);
+        put_u8(&mut buf, 0); // gpu
+        put_u16(&mut buf, 0); // meshes
+        put_u16(&mut buf, 0); // shaders
+        put_u16(&mut buf, 0); // lights
+        put_u8(&mut buf, 0); // cam
+        put_u8(&mut buf, 0); // stream
+        put_u16(&mut buf, 0); // batches
+        put_u32(&mut buf, u32::MAX); // forged n_stmt
+        let crc = crc32_ieee(&buf);
+        put_u32(&mut buf, crc);
+        assert!(decode_gemb(&buf).is_err());
+
+        // Forged huge n_mesh in tiny payload
+        let mut buf2 = Vec::new();
+        buf2.extend_from_slice(MAGIC);
+        put_u16(&mut buf2, VERSION);
+        put_u16(&mut buf2, 0);
+        put_u32(&mut buf2, 0);
+        put_u16(&mut buf2, 0);
+        put_u16(&mut buf2, 0);
+        put_u16(&mut buf2, 0);
+        put_u16(&mut buf2, 0);
+        put_u32(&mut buf2, 0);
+        put_str(&mut buf2, "x");
+        put_u32(&mut buf2, 60);
+        put_u8(&mut buf2, 0);
+        put_u16(&mut buf2, 50_000);
+        let crc2 = crc32_ieee(&buf2);
+        put_u32(&mut buf2, crc2);
+        assert!(decode_gemb(&buf2).is_err());
+    }
+
+    #[test]
+    fn test_extract_gemb_rejects_overlong_leb_and_overflow() {
+        let bad_leb = [b'\0', b'a', b's', b'm', 1, 0, 0, 0, 0, 0x80, 0x80, 0x80, 0x80, 0x80, 0x01];
+        assert!(extract_gemb_from_gwasm(&bad_leb).is_err());
+        let bad_len = [b'\0', b'a', b's', b'm', 1, 0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff, 0x0f];
+        assert!(extract_gemb_from_gwasm(&bad_len).is_err());
+    }
+
+    #[test]
+    fn test_put_str_truncates_on_utf8_boundary_without_corrupting_gemb() {
+        let mut prog = compile_source("t", "m t 1 16\n").unwrap();
+        let big = "\u{00e9}".repeat(40_000); // 80,000 bytes (2 bytes per char)
+        prog.strings.push((0, big));
+        let enc = encode_gemb(&prog);
+        let dec = decode_gemb(&enc).expect("truncated UTF-8 string must still decode cleanly");
+        assert_eq!(dec.strings.len(), 1);
+        assert_eq!(dec.strings[0].1.len(), 65534);
+    }
 }

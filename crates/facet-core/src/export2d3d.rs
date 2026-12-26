@@ -48,8 +48,8 @@ pub fn emit_svg_from_program(prog: &Program) -> Option<String> {
         match s.op.as_str() {
             "cv" if s.args.len() == 3 => {
                 has_cv = true;
-                w = s.args[0].as_i64().unwrap_or(512).max(16);
-                h = s.args[1].as_i64().unwrap_or(512).max(16);
+                w = s.args[0].as_i64().unwrap_or(512).clamp(16, 16384);
+                h = s.args[1].as_i64().unwrap_or(512).clamp(16, 16384);
                 bg = s.args[2].as_str_like().unwrap_or("ffffff").to_string();
             }
             "el" if s.args.len() == 7 => {
@@ -114,7 +114,8 @@ pub fn emit_svg_from_program(prog: &Program) -> Option<String> {
                 let fill = fmt_color(s.args[0].as_str_like().unwrap_or("none"));
                 let stroke = fmt_color(s.args[1].as_str_like().unwrap_or("none"));
                 let sw = s.args[2].as_f64().unwrap_or(1.0);
-                let n = s.args[3].as_i64().unwrap_or(0) as usize;
+                let max_pairs = (s.args.len() - 4) / 2;
+                let n = (s.args[3].as_i64().unwrap_or(0).max(0) as usize).min(max_pairs);
                 let mut pts = Vec::new();
                 for i in 0..n {
                     let xi = 4 + i * 2;
@@ -156,9 +157,15 @@ pub fn emit_svg_from_program(prog: &Program) -> Option<String> {
             "ar" if s.args.len() == 7 => {
                 let cx = s.args[0].as_f64().unwrap_or(0.0);
                 let cy = s.args[1].as_f64().unwrap_or(0.0);
-                let r = s.args[2].as_f64().unwrap_or(50.0).max(0.5);
+                let r_raw = s.args[2].as_f64().unwrap_or(50.0);
+                let r = if r_raw.is_finite() { r_raw.max(0.5) } else { 50.0 };
                 let start_deg = s.args[3].as_f64().unwrap_or(-90.0);
-                let sweep_deg = s.args[4].as_f64().unwrap_or(180.0).clamp(-359.9, 359.9);
+                let sweep_raw = s.args[4].as_f64().unwrap_or(180.0);
+                let sweep_deg = if sweep_raw.is_finite() {
+                    sweep_raw.clamp(-359.9, 359.9)
+                } else {
+                    180.0
+                };
                 let stroke = fmt_color(s.args[5].as_str_like().unwrap_or("2ed573"));
                 let sw = s.args[6].as_f64().unwrap_or(4.0);
                 let a0 = start_deg.to_radians();
@@ -187,7 +194,10 @@ pub fn emit_svg_from_program(prog: &Program) -> Option<String> {
                     _ => "middle",
                 };
                 let raw_text = if let Some(sid) = s.args[5].as_i64() {
-                    prog.get_string(sid as u32).unwrap_or("")
+                    u32::try_from(sid)
+                        .ok()
+                        .and_then(|id| prog.get_string(id))
+                        .unwrap_or("")
                 } else {
                     s.args[5].as_str_like().unwrap_or("")
                 };
@@ -244,7 +254,7 @@ pub fn mesh_to_obj(m: &MeshData) -> String {
     let has_uv = m.uvs.len() == m.verts.len();
     let has_n = m.norms.len() == m.verts.len();
     for t in &m.tris {
-        let (a, b, c) = (t[0] + 1, t[1] + 1, t[2] + 1);
+        let (a, b, c) = (t[0] as u64 + 1, t[1] as u64 + 1, t[2] as u64 + 1);
         if has_uv && has_n {
             let _ = writeln!(out, "f {a}/{a}/{a} {b}/{b}/{b} {c}/{c}/{c}");
         } else if has_n {
@@ -260,7 +270,12 @@ pub fn mesh_to_obj(m: &MeshData) -> String {
 /// Includes `TEXCOORD_0` whenever `m.uvs.len() == m.verts.len()` so PBR textures map out of the box.
 pub fn mesh_to_gltf(m: &MeshData, name: &str) -> String {
     let has_uv = !m.verts.is_empty() && m.uvs.len() == m.verts.len();
-    let mut bin = Vec::<u8>::with_capacity(m.verts.len() * (if has_uv { 32 } else { 24 }) + m.tris.len() * 12);
+    let mut bin = Vec::<u8>::with_capacity(
+        m.verts
+            .len()
+            .saturating_mul(if has_uv { 32 } else { 24 })
+            .saturating_add(m.tris.len().saturating_mul(12)),
+    );
     let mut min_p = [f32::INFINITY; 3];
     let mut max_p = [f32::NEG_INFINITY; 3];
     for v in &m.verts {
@@ -270,9 +285,13 @@ pub fn mesh_to_gltf(m: &MeshData, name: &str) -> String {
             bin.extend_from_slice(&v[k].to_le_bytes());
         }
     }
-    if m.verts.is_empty() {
-        min_p = [0.0; 3];
-        max_p = [0.0; 3];
+    for k in 0..3 {
+        if !min_p[k].is_finite() {
+            min_p[k] = 0.0;
+        }
+        if !max_p[k].is_finite() {
+            max_p[k] = 0.0;
+        }
     }
     let pos_len = bin.len();
     let norm_off = pos_len;
@@ -420,8 +439,16 @@ print("GEM_BLENDER_DONE", blend_p, glb_p, ",".join(rendered))
 
 /// Emit a Unity C# asset builder & MonoBehaviour controller referencing exported glTF/OBJ.
 pub fn emit_unity_script(name: &str, asset_file: &str) -> String {
-    let class_name: String = name.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
-    let class_name = if class_name.is_empty() { "FacetAsset" } else { &class_name };
+    let raw_class: String = name.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+    let owned_class;
+    let class_name = if raw_class.is_empty() {
+        "FacetAsset"
+    } else if raw_class.as_bytes()[0].is_ascii_digit() {
+        owned_class = format!("_{}", raw_class);
+        &owned_class
+    } else {
+        &raw_class
+    };
     let safe_asset = json_escape(asset_file);
     format!(
         "// Generated by Facet++ v0.2 — Unity Bridge\nusing UnityEngine;\n\npublic class {class_name}Controller : MonoBehaviour\n{{\n    public string gemAsset = \"{safe_asset}\";\n    public float moveSpeed = 6.0f;\n    public float yawSpeed = 120.0f;\n\n    void Update()\n    {{\n        float h = Input.GetAxis(\"Horizontal\");\n        float v = Input.GetAxis(\"Vertical\");\n        transform.Rotate(0f, h * yawSpeed * Time.deltaTime, 0f);\n        transform.Translate(Vector3.forward * v * moveSpeed * Time.deltaTime);\n    }}\n}}\n"
@@ -488,5 +515,27 @@ mod tests {
         assert!(bpy.contains("asset_name = \"my \\\"prop\\\"\""));
         let ue = emit_unreal_script("p\"1", "C:\\dir\\m.gltf");
         assert!(ue.contains("task.filename = \"C:\\\\dir\\\\m.gltf\""));
+    }
+
+    #[test]
+    fn test_svg_pg_negative_count_and_tx_negative_sid_and_gltf_nan() {
+        let src = "m s 1 16\nS 0 \"secret\"\ncv 64 64 000000\npg ff0000 00ff00 1 -5 0 0 10 10\ntx 10 10 12 ffffff middle -1\n";
+        let prog = compile_source("s", src).unwrap();
+        let svg = emit_svg_from_program(&prog).unwrap();
+        assert!(svg.contains("points=\"\""));
+        assert!(!svg.contains("secret"));
+
+        let bad_mesh = MeshData {
+            id: 2,
+            verts: vec![[f32::NAN, 0.0, f32::INFINITY]],
+            norms: vec![[0.0, 1.0, 0.0]],
+            uvs: vec![],
+            tris: vec![],
+        };
+        let gltf = mesh_to_gltf(&bad_mesh, "bad");
+        assert!(!gltf.contains("NaN") && !gltf.contains("inf"));
+
+        let cs = emit_unity_script("3d_turret", "turret.glb");
+        assert!(cs.contains("class _3d_turretController"));
     }
 }
