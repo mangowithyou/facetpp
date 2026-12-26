@@ -30,7 +30,7 @@ jobs:
       - name: Run inline Rust unit tests
         run: cargo test --workspace
       - name: Check Python syntax (stdlib installer & CLI tools)
-        run: python -m py_compile setup.py tools/facet_*.py
+        run: python -c "import glob, py_compile; files=['setup.py']+sorted(glob.glob('tools/facet_*.py')); assert len(files)>=17; [py_compile.compile(f, doraise=True) for f in files]"
       - name: Smoke-test facetc, facet-vision, facet-ipc, facet-mcp, legacy .gpp & gem_* compat
         shell: bash
         run: |
