@@ -824,7 +824,7 @@ def build_launch_opts(game: str = "generic", target_fps: int = 60, fsr: bool = F
     if si["integrated_gpu"] and "intel" in si["gpu"].lower():
         if game in ("eldenring", "ds3"):
             env += [
-                f"VKD3D_FRAME_RATE={min(60, target_fps)}",
+                f"VKD3D_FRAME_RATE={max(1, min(60, target_fps))}",
                 "VKD3D_FEATURE_LEVEL=12_0",
                 'VKD3D_CONFIG="nodxr,no_descriptor_heap,single_queue,no_upload_hvv,no_gpu_upload_heap"',
                 "VKD3D_SWAPCHAIN_LATENCY_FRAMES=2",
@@ -844,7 +844,7 @@ def build_launch_opts(game: str = "generic", target_fps: int = 60, fsr: bool = F
     if game == "rdr2":
         notes.append("RDR2: prefer Vulkan (kSettingAPI_Vulkan), msaa=0, treeTessellation=false, waterPhysicsQuality=1.")
     if game == "eldenring":
-        notes.append(f"Elden Ring uses a 60 FPS cap; lock to stable {min(60, target_fps)} FPS (or 30/40 FPS) for even frame pacing.")
+        notes.append(f"Elden Ring uses a 60 FPS cap; lock to stable {max(1, min(60, target_fps))} FPS (or 30/40 FPS) for even frame pacing.")
     if game == "dx9":
         env.append("DXVK_HUD=compiler")
         notes.append("Legacy DX9: use DXVK (Proton default); install d3dx9 via winetricks/protontricks only if missing DLLs appear.")
@@ -991,7 +991,8 @@ def check_thermals() -> dict:
                         max_c = max(max_c or 0.0, tv)
             except ValueError:
                 pass
-    ac = any((_rd(p) == "1") for p in glob.glob("/sys/class/power_supply/*/online"))
+    online_files = glob.glob("/sys/class/power_supply/*/online")
+    ac = any((_rd(p) == "1") for p in online_files) if online_files else None
     gov = _rd("/sys/devices/system/cpu/cpu0/cpufreq/scaling_governor") or "unknown"
     findings = []
     if max_c is not None and max_c >= 88:

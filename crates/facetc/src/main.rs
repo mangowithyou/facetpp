@@ -224,31 +224,39 @@ fn main() {
             match compile_source(&file.display().to_string(), &src) {
                 Ok(_) => {
                     if let Some(out) = opt_val(rest, "-o") {
-                        let _ = fs::write(&out, &src);
+                        let op = Path::new(&out);
+                        if let Some(p) = op.parent() {
+                            let _ = fs::create_dir_all(p);
+                        }
+                        write_or_exit(op, src.as_bytes());
                     }
                     println!("{{\"v\":1,\"ok\":true,\"patches_applied\":0,\"status\":\"already_clean\"}}");
                 }
                 Err(diags) => {
                     let (patched, applied) = apply_patches(&src, &diags);
-                    if let Some(out) = opt_val(rest, "-o") {
-                        if let Some(p) = Path::new(&out).parent() {
+                    let to_file = opt_val(rest, "-o");
+                    if let Some(out) = &to_file {
+                        let op = Path::new(out);
+                        if let Some(p) = op.parent() {
                             let _ = fs::create_dir_all(p);
                         }
-                        if let Err(e) = fs::write(&out, &patched) {
-                            eprintln!("{{\"v\":1,\"ok\":false,\"err\":\"E_IO\",\"got\":\"{}\"}}", json_escape(&e.to_string()));
-                            process::exit(1);
-                        }
+                        write_or_exit(op, patched.as_bytes());
                     } else {
                         print!("{}", patched);
                     }
                     let recheck_ok = compile_source("patched", &patched).is_ok();
-                    println!(
+                    let summary = format!(
                         "{{\"v\":1,\"ok\":{},\"diags\":{},\"patches_applied\":{},\"recheck_clean\":{}}}",
                         recheck_ok,
                         diags.len(),
                         applied,
                         recheck_ok
                     );
+                    if to_file.is_some() {
+                        println!("{}", summary);
+                    } else {
+                        eprintln!("{}", summary);
+                    }
                     if !recheck_ok {
                         process::exit(1);
                     }
@@ -289,17 +297,27 @@ fn main() {
 
             // Also attempt native C11 compile when runtime/facet_rt.h or runtime/gem_rt.h exists
             let mut native_bin = String::new();
-            let rt_dir = if Path::new("runtime/facet_rt.h").exists() || Path::new("runtime/gem_rt.h").exists() {
-                Some("runtime")
-            } else if Path::new("../runtime/facet_rt.h").exists() || Path::new("../runtime/gem_rt.h").exists() {
-                Some("../runtime")
-            } else {
-                None
-            };
+            let mut rt_cands: Vec<PathBuf> = vec![PathBuf::from("runtime"), PathBuf::from("../runtime")];
+            for env_k in ["FACETPP_HOME", "GEMPP_HOME"] {
+                if let Ok(h) = env::var(env_k) {
+                    if !h.is_empty() {
+                        rt_cands.push(PathBuf::from(h).join("runtime"));
+                    }
+                }
+            }
+            if let Ok(exe) = env::current_exe() {
+                if let Some(dir) = exe.parent() {
+                    rt_cands.push(dir.join("../runtime"));
+                    rt_cands.push(dir.join("../../runtime"));
+                }
+            }
+            let rt_dir = rt_cands
+                .into_iter()
+                .find(|d| d.join("facet_rt.h").exists() || d.join("gem_rt.h").exists());
             if let Some(rtd) = rt_dir {
                 let p_bin = out_dir.join(if cfg!(windows) { format!("{}.exe", stem) } else { stem.to_string() });
                 let cc_bin = env::var("CC").unwrap_or_else(|_| "cc".to_string());
-                let inc_flag = format!("-I{}", rtd);
+                let inc_flag = format!("-I{}", rtd.display());
                 let mut cmd = process::Command::new(&cc_bin);
                 cmd.args([
                     OsStr::new("-O3"),
@@ -529,7 +547,7 @@ fn main() {
             }
         }
         "outline" => {
-            let ext = file.extension().and_then(|e| e.to_str()).unwrap_or("");
+            let ext = file.extension().and_then(|e| e.to_str()).unwrap_or("").to_ascii_lowercase();
             let (prog, est_toks) = if ext == "gemb" || ext == "gwasm" {
                 let p = match load_program(file) {
                     Ok(p) => p,
@@ -560,12 +578,17 @@ fn main() {
             for t in &prog.ecs_tables {
                 used_arenas.insert(t.arena_id);
             }
-            let used_shaders: std::collections::HashSet<u32> = prog
-                .stmts
-                .iter()
-                .filter(|st| st.op == "dr" || st.op == "rd_m" || st.op == "dm")
-                .filter_map(|st| st.args.first().and_then(|a| a.as_i64()).map(|v| v as u32))
-                .collect();
+            if let Some(st) = &prog.stream {
+                used_arenas.insert(st.arena_id);
+            }
+            let mut used_shaders: std::collections::HashSet<u32> = prog.batches.iter().map(|b| b.2).collect();
+            for st in &prog.stmts {
+                if st.op == "eb" {
+                    if let Some(sid) = st.args.get(2).and_then(|a| a.as_i64()).and_then(|v| u32::try_from(v).ok()) {
+                        used_shaders.insert(sid);
+                    }
+                }
+            }
             let arena_rows: Vec<String> = prog
                 .arenas
                 .iter()
@@ -674,7 +697,18 @@ fn main() {
             let mut failed = 0usize;
             let mut rows = Vec::new();
             for fp in &files {
-                let s = fs::read_to_string(fp).unwrap_or_default();
+                let s = match fs::read_to_string(fp) {
+                    Ok(txt) => txt,
+                    Err(e) => {
+                        failed += 1;
+                        rows.push(format!(
+                            "{{\"file\":\"{}\",\"ok\":false,\"err\":\"E_IO\",\"got\":\"{}\"}}",
+                            json_escape(&fp.file_name().and_then(|n| n.to_str()).unwrap_or("")),
+                            json_escape(&e.to_string())
+                        ));
+                        continue;
+                    }
+                };
                 let res = compile_source(&fp.display().to_string(), &s);
                 match res {
                     Ok(prog) => {

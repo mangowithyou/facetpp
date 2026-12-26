@@ -39,8 +39,13 @@ def load_ref_palette(manifest_path: str) -> list[tuple[float, float, float]]:
     fallback = [(0.35, 0.30, 0.25), (0.14, 0.14, 0.15), (0.62, 0.52, 0.38)]
     if not os.path.exists(manifest_path):
         return fallback
-    with open(manifest_path, encoding="utf-8") as f:
-        data = json.load(f)
+    try:
+        with open(manifest_path, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return fallback
+    if not isinstance(data, dict):
+        return fallback
     cols = []
     for item in data.get("images", data.get("refs", [])):
         entries = item.get("palette", item.get("dominant_hex", []))
@@ -56,6 +61,7 @@ def load_ref_palette(manifest_path: str) -> list[tuple[float, float, float]]:
 
 def make_lofted_tube(name: str, rings: list[tuple[Vector, float, float]], segs: int = 24, cap_ends: bool = True, material=None):
     """Build a seamless organic lofted mesh via bmesh (arms, legs, torsos, barrels, grips, horns)."""
+    segs = max(3, int(segs))
     bm = bmesh.new()
     loops = []
     for ctr, rx, ry in rings:

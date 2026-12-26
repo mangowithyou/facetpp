@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased (main)
+- **Compiler `outline`/`patch`/`build`/`test` fixes & hero-kit/game-opt guards (`facetc`, `facet_blender_hero_kit.py`, `facet_game_opt.py`):**
+  - `facetc`: fixed `outline` shader liveness analysis (now reads `prog.batches` & `eb` arg `2` instead of bogus `dr`/`rd_m`/`dm`, plus includes `prog.stream` arena in `used_arenas` and matches `.gemb`/`.gwasm` case-insensitively); fixed `patch` without `-o` to emit its JSON summary on `stderr` so redirected stdout stays valid `.fpp`/`.gpp` source, and checked `fs::write` on clean `-o`; added `FACETPP_HOME`/`GEMPP_HOME`/`<exe>/../runtime` fallback in `build` so native C11 compiles work outside the repo; reported `E_IO` explicitly in `test` for unreadable files.
+  - `facet_blender_hero_kit.py`: handled `(OSError, ValueError)` and non-dict JSON in `load_ref_palette()`, and clamped `segs >= 3` in `make_lofted_tube()`.
+  - `facet_game_opt.py`: clamped `target_fps` to `[1, 60]` on `VKD3D_FRAME_RATE` & Elden Ring notes, and returned `ac_online: null` when no `/sys/class/power_supply/*/online` nodes exist.
 - **MCP stderr propagation, portable tool fallback & adapter sync (`facet-mcp`, `adapters/*.json`):**
   - `facet-mcp`: added `find_py_tool()` fallback (`FACETPP_HOME/tools` → `<exe_dir>/../tools` → `<exe_dir>/../../tools`) so `target/release/facet-mcp` and unpacked archives find Python tools even before `setup.py` runs; added `cmd_output_text()` across all subprocess tool handlers so non-zero exits surface `stderr`/status JSON instead of empty strings; updated `tools/list` descriptions to `.fpp/.gpp`.
   - `adapters/openai_tools.json` & `adapters/anthropic_tools.json`: added `"unreal"` to `facet_shader` engine enum/descriptions and updated `.gpp` mentions to `.fpp/.gpp`.
