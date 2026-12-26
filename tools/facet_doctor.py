@@ -67,7 +67,7 @@ def main() -> int:
             missing_bins.append(b)
     for b in CLI_TOOLS:
         p = _bin_path(b, False)
-        ok = p.exists()
+        ok = p.exists() and (os.name == "nt" or os.access(p, os.X_OK))
         bins[b] = ok
         if not ok:
             missing_bins.append(b)
@@ -89,9 +89,11 @@ def main() -> int:
     if args.deep:
         facetc = _bin_path("facetc", True)
         gvis = _bin_path("facet-vision", True)
+        gipc = _bin_path("facet-ipc", True)
         checks = {
             "facetc_doc": [str(facetc), "doc", "--json"],
             "facet_vision_selftest": [str(gvis), "selftest"],
+            "facet_ipc_loopback": [str(gipc), "loopback", "--frames", "2"],
             "facet_unreal_cvars": [str(_bin_path("facet-unreal", False)), "cvars", "--ue", "5"],
             "facet_shader_list": [str(_bin_path("facet-shader", False)), "list"],
             "facet_video_sheet_help": [str(_bin_path("facet-video-sheet", False)), "--help"],

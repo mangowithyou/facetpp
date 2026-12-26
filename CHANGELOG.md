@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased (main)
+- **Emitter UB/NaN hardening & doctor IPC smoke check (`emit.rs`, `facet_doctor.py`, `CONTRIBUTING.md`):**
+  - `emit.rs`: replaced `pow(max(dot(n, h), 0.0), ...)` with `max(..., 1e-4)` in emitted WGSL and GLSL ES 3.00 shaders; made `ic`/`dc` wrap via `uint64_t` matching `add`/`sub`/`mul`; handled `i64::MIN` safely in C11 literal emission (`-9223372036854775807LL - 1`); guarded non-finite float literals in `emit_c11_compute()`.
+  - `facet_doctor.py`: checked POSIX executable bits on CLI shims and added a 2-frame `facet-ipc loopback` smoke check under `--deep`.
+  - `CONTRIBUTING.md`: added `cargo test --workspace` to pre-PR checks.
 - **Checker validation & auto-patch accuracy (`checker.rs`):**
   - Prevented `ep` from proposing an invalid auto-patch that adds an unrecognized column name to `E`; reported `E_ECS_UNKNOWN` consistently for `eg`, `ek`, and `ec`; rejected negative `lk` budgets; validated finite floats on `gl` and `gc`; rejected non-positive `chunk_size`/`lod_levels`/`vram_mb` and negative `grid_r` on `gd` (and capped `needed` against `i32::MAX`).
 - **Breakable-prop template physics/re-entrancy fixes & prompt sync (`skill/facetpp/scripts/templates/*`, `adapters/SYSTEM_PROMPT.md`):**

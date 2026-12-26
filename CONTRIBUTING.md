@@ -9,6 +9,7 @@ Contributions are welcome — especially cross-platform fixes (Windows, macOS, O
 4. Keep the repository focused on the language, compiler, MCP bridge, companion CLI tools, skill, and AI adapters — no GUI apps, heavy benchmarks, or personal hardware configs.
 5. Before opening a PR, run:
    ```sh
+   cargo test --workspace
    cargo build --release --workspace
    ./target/release/facetc test examples
    python3 -m py_compile setup.py tools/*.py

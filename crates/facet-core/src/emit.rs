@@ -228,11 +228,14 @@ fn emit_c11_compute(prog: &Program) -> String {
                     let ty = st.args.get(1).and_then(|a| a.as_str_like()).unwrap_or("l");
                     match st.args.get(2) {
                         Some(Atom::Float(v)) => {
-                            let _ = writeln!(s, "{}r{} = ({}){};", pad(indent), dst, if ty == "d" { "double" } else { "float" }, v);
+                            let fv = if v.is_finite() { *v } else { 0.0 };
+                            let _ = writeln!(s, "{}r{} = ({}){};", pad(indent), dst, if ty == "d" { "double" } else { "float" }, fv);
                         }
                         Some(Atom::Int(v)) => {
                             if ty == "b" {
                                 let _ = writeln!(s, "{}r{} = (uint8_t){};", pad(indent), dst, v & 255);
+                            } else if *v == i64::MIN {
+                                let _ = writeln!(s, "{}r{} = (-9223372036854775807LL - 1);", pad(indent), dst);
                             } else {
                                 let _ = writeln!(s, "{}r{} = {}LL;", pad(indent), dst, v);
                             }
@@ -274,8 +277,8 @@ fn emit_c11_compute(prog: &Program) -> String {
                 "sq" => { let _ = writeln!(s, "{}r{} = sqrt((double)r{});", pad(indent), ri(0), ri(1)); }
                 "ab" => { let _ = writeln!(s, "{}r{} = fabs((double)r{});", pad(indent), ri(0), ri(1)); }
                 "fl" => { let _ = writeln!(s, "{}r{} = floor((double)r{});", pad(indent), ri(0), ri(1)); }
-                "ic" => { let _ = writeln!(s, "{}r{} = r{} + ({}LL);", pad(indent), ri(0), ri(1), ri(2)); }
-                "dc" => { let _ = writeln!(s, "{}r{} = r{} - ({}LL);", pad(indent), ri(0), ri(1), ri(2)); }
+                "ic" => { let _ = writeln!(s, "{}r{} = (int64_t)((uint64_t)r{} + (uint64_t)({}LL));", pad(indent), ri(0), ri(1), ri(2)); }
+                "dc" => { let _ = writeln!(s, "{}r{} = (int64_t)((uint64_t)r{} - (uint64_t)({}LL));", pad(indent), ri(0), ri(1), ri(2)); }
                 "shl" => { let _ = writeln!(s, "{}r{} = (int64_t)((uint64_t)r{} << ((uint64_t)r{} & 63u));", pad(indent), ri(0), ri(1), ri(2)); }
                 "shr" => { let _ = writeln!(s, "{}r{} = (int64_t)((uint64_t)r{} >> ((uint64_t)r{} & 63u));", pad(indent), ri(0), ri(1), ri(2)); }
                 "xor" => { let _ = writeln!(s, "{}r{} = r{} ^ r{};", pad(indent), ri(0), ri(1), ri(2)); }
@@ -497,7 +500,7 @@ pub fn emit_wgsl(prog: &Program) -> String {
     let expos = shd.map(|x| (x.exposure as f32 / 100.0).clamp(0.0, 16.0)).unwrap_or(1.0);
     let _ = writeln!(s, "@fragment fn fs_main(in: VsOut) -> @location(0) vec4<f32> {{");
     let _ = writeln!(s, "  let n = normalize(in.wnorm); let l = normalize(u.light_dir.xyz); let v = normalize(u.cam_pos.xyz - in.wpos); let h = normalize(l + v);");
-    let _ = writeln!(s, "  let ndl = max(dot(n, l), 0.0); let spec = pow(max(dot(n, h), 0.0), mix(128.0, 4.0, {:.3})) * {:.3};", rough * rough, 0.08 + 0.92 * metal);
+    let _ = writeln!(s, "  let ndl = max(dot(n, l), 0.0); let spec = pow(max(dot(n, h), 1e-4), mix(128.0, 4.0, {:.3})) * {:.3};", rough * rough, 0.08 + 0.92 * metal);
     let _ = writeln!(s, "  let col = (in.color.rgb * (vec3<f32>(0.12, 0.14, 0.20) + vec3<f32>(ndl)) + vec3<f32>(spec)) * {:.3};", expos);
     let _ = writeln!(s, "  return vec4<f32>(col / (col + vec3<f32>(1.0)), in.color.a);");
     let _ = writeln!(s, "}}");
@@ -517,7 +520,7 @@ pub fn emit_glsl_frag(prog: &Program) -> String {
     let metal = shd.map(|x| (x.metallic as f32 / 100.0).clamp(0.0, 1.0)).unwrap_or(0.2);
     let expos = shd.map(|x| (x.exposure as f32 / 100.0).clamp(0.0, 16.0)).unwrap_or(1.0);
     format!(
-        "#version 300 es\nprecision highp float;\n// facetc v0.3 module {}\nuniform vec3 u_cam_pos;\nuniform vec3 u_light_dir;\nin vec3 v_norm;\nin vec3 v_pos;\nin vec4 v_col;\nout vec4 frag_col;\nvoid main() {{\n  vec3 n = normalize(v_norm);\n  vec3 l = normalize(u_light_dir);\n  vec3 v = normalize(u_cam_pos - v_pos);\n  vec3 h = normalize(l + v);\n  float ndl = max(dot(n, l), 0.0);\n  float spec = pow(max(dot(n, h), 0.0), mix(128.0, 4.0, {:.3})) * {:.3};\n  vec3 col = (v_col.rgb * (vec3(0.12, 0.14, 0.20) + vec3(ndl)) + vec3(spec)) * {:.3};\n  frag_col = vec4(col / (col + vec3(1.0)), v_col.a);\n}}\n",
+        "#version 300 es\nprecision highp float;\n// facetc v0.3 module {}\nuniform vec3 u_cam_pos;\nuniform vec3 u_light_dir;\nin vec3 v_norm;\nin vec3 v_pos;\nin vec4 v_col;\nout vec4 frag_col;\nvoid main() {{\n  vec3 n = normalize(v_norm);\n  vec3 l = normalize(u_light_dir);\n  vec3 v = normalize(u_cam_pos - v_pos);\n  vec3 h = normalize(l + v);\n  float ndl = max(dot(n, l), 0.0);\n  float spec = pow(max(dot(n, h), 1e-4), mix(128.0, 4.0, {:.3})) * {:.3};\n  vec3 col = (v_col.rgb * (vec3(0.12, 0.14, 0.20) + vec3(ndl)) + vec3(spec)) * {:.3};\n  frag_col = vec4(col / (col + vec3(1.0)), v_col.a);\n}}\n",
         c_comment_safe(&prog.header.id),
         rough * rough,
         0.08 + 0.92 * metal,
