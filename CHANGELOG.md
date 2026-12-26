@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased (main)
+- **Lexer comment/escape fixes & C11 emitter safety (`lexer_parser.rs`, `emit.rs`):**
+  - `lexer_parser.rs`: recognized `;` comments (matching `facetc fmt`), moved comment detection ahead of quote scanning so comments containing lone quotes auto-delete cleanly instead of triggering `E_SYNTAX unterminated_string`, added `\r` unescaping, and handled case-insensitive `nan`/`inf`/`-inf`/`infinity`/`-infinity` float literals so `k 0 f -inf` triggers `E_SHADER_PARAM`.
+  - `emit.rs`: capped `g_strs` table emission at `id <= 4096` (prevents billion-entry C file DoS on `S 1000000000`), escaped `prog.header.id` via `c_str_escape()` / `json_escape()` in `GEM_MOD_ID` and compute `printf` output, sanitized `*/`/newlines in emitted C comments, and clamped `C` `argc` and `ef` spawn hints `>= 0`.
 - **Checker diagnostics & self-repair fixes (`checker.rs`):**
   - Checked raw `i64` module version (`ver_raw != 1`) so values like `65537` no longer wrap to `u16` `1` and sneak past validation.
   - Rejected negative ECS table `cap` with `E_SYNTAX` instead of silently clamping to `0`.

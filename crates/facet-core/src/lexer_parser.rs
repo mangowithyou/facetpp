@@ -45,6 +45,34 @@ pub fn parse_source(file: &str, source: &str) -> Result<Vec<RawStmt>, Vec<Diagno
             continue;
         }
 
+        // Reject comment lines before quote scanning so lone quotes inside comments auto-delete cleanly
+        let trim_start = line.trim_start();
+        if trim_start.starts_with("//") || trim_start.starts_with('#') || trim_start.starts_with(';') {
+            let op = trim_start.split_whitespace().next().unwrap_or("//").to_string();
+            diags.push(Diagnostic {
+                err: "E_FORMAT".into(),
+                sev: "error".into(),
+                file: file.into(),
+                line: line_no,
+                col: 1,
+                tok: tok_off,
+                byte: line_byte,
+                op,
+                id_kv: vec![],
+                got: "comment".into(),
+                want: "zero_comments_in_gpp".into(),
+                patch: Some(Patch {
+                    kind: "delete_line".into(),
+                    line: line_no,
+                    old: line.into(),
+                    new: "".into(),
+                    why: "comments are forbidden in Facet++ source".into(),
+                }),
+            });
+            tok_off += 1;
+            continue;
+        }
+
         // Check canonical single-space separation, no tabs, no leading/trailing spaces
         let mut canonical_issue = false;
         if line.starts_with(' ') || line.ends_with(' ') || line.contains('\t') {
@@ -132,31 +160,6 @@ pub fn parse_source(file: &str, source: &str) -> Result<Vec<RawStmt>, Vec<Diagno
         }
 
         let op = tokens[0].clone();
-        if op.starts_with("//") || op.starts_with('#') {
-            diags.push(Diagnostic {
-                err: "E_FORMAT".into(),
-                sev: "error".into(),
-                file: file.into(),
-                line: line_no,
-                col: 1,
-                tok: tok_off,
-                byte: line_byte,
-                op: op.clone(),
-                id_kv: vec![],
-                got: "comment".into(),
-                want: "zero_comments_in_gpp".into(),
-                patch: Some(Patch {
-                    kind: "delete_line".into(),
-                    line: line_no,
-                    old: line.into(),
-                    new: "".into(),
-                    why: "comments are forbidden in Facet++ source".into(),
-                }),
-            });
-            tok_off += tokens.len();
-            continue;
-        }
-
         let mut args = Vec::with_capacity(tokens.len().saturating_sub(1));
         for t in &tokens[1..] {
             args.push(parse_atom(t));
@@ -234,6 +237,7 @@ fn parse_atom(t: &str) -> Atom {
             if c == '\\' {
                 match chars.next() {
                     Some('n') => unesc.push('\n'),
+                    Some('r') => unesc.push('\r'),
                     Some('t') => unesc.push('\t'),
                     Some('"') => unesc.push('"'),
                     Some('\\') => unesc.push('\\'),
@@ -249,7 +253,12 @@ fn parse_atom(t: &str) -> Atom {
     if let Ok(v) = t.parse::<i64>() {
         return Atom::Int(v);
     }
-    if (t.contains('.') || t.contains('e') || t.contains('E') || t == "NaN" || t == "nan" || t == "Inf" || t == "inf" || t == "-Inf")
+    let is_nonfinite_lit = t.eq_ignore_ascii_case("nan")
+        || t.eq_ignore_ascii_case("inf")
+        || t.eq_ignore_ascii_case("-inf")
+        || t.eq_ignore_ascii_case("infinity")
+        || t.eq_ignore_ascii_case("-infinity");
+    if (t.contains('.') || t.contains('e') || t.contains('E') || is_nonfinite_lit)
         && !t.starts_with('e')
         && !t.starts_with('E')
     {
@@ -258,4 +267,21 @@ fn parse_atom(t: &str) -> Atom {
         }
     }
     Atom::Ident(t.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_lexer_comment_with_quote_semicolon_and_neg_inf() {
+        let errs = parse_source("c", "; it's \"unclosed\n").unwrap_err();
+        assert_eq!(errs.len(), 1);
+        assert_eq!(errs[0].err, "E_FORMAT");
+        assert_eq!(errs[0].got, "comment");
+
+        let stmts = parse_source("f", "k 0 f -inf\nS 0 \"a\\rb\"\n").unwrap();
+        assert!(matches!(stmts[0].args[2], Atom::Float(v) if v.is_infinite() && v.is_sign_negative()));
+        assert!(matches!(&stmts[1].args[1], Atom::Str(s) if s == "a\rb"));
+    }
 }
