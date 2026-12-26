@@ -329,7 +329,21 @@ float b = max(2.0, Bands);
 float q = floor(ndl * b + 0.35) / b;
 return BaseColor * (0.20 + 0.80 * q);
 """,
-        "retro_crt_post": """// Unreal Engine 4/5 Post-Process Custom Node (HLSL) — Lightweight Scanlines + Vignette
+        "dissolve_burn": """// Unreal Engine 4/5 Custom Material Node (HLSL) — Ember Dissolve
+// Wire Mask output to OpacityMask (Masked blend mode) and Emission to EmissiveColor.
+// Inputs: UV (float2), Amount (float), BaseColor (float3), EdgeColor (float3)
+float2 cell = floor(UV * 64.0);
+float n = frac(sin(dot(cell, float2(127.1, 311.7))) * 43758.5453);
+clip(n - Amount);
+float rim = smoothstep(Amount + 0.08, Amount, n);
+return BaseColor + EdgeColor * rim * 3.5;
+""",
+        "water_ripples": """// Unreal Engine 4/5 Custom Material Node (HLSL) — Dual-Wave Stylized Water
+// Inputs: UV (float2), Time (float), ShallowColor (float3), DeepColor (float3)
+float w = 0.5 + 0.5 * sin(UV.x * 24.0 + Time * 2.0) * cos(UV.y * 20.0 - Time * 1.7);
+return lerp(DeepColor, ShallowColor, w);
+""",
+        "crt_scanline": """// Unreal Engine 4/5 Post-Process Custom Node (HLSL) — Lightweight Scanlines + Vignette
 // Inputs: SceneColor (float3), UV (float2)
 float scan = 1.0 - 0.18 * (0.5 + 0.5 * sin(UV.y * 900.0));
 float vig = 1.0 - smoothstep(0.45, 0.92, length(UV - 0.5) * 1.45);
@@ -361,14 +375,18 @@ def main() -> int:
         print(json.dumps({k: v["desc"] for k, v in SHADERS.items()}, indent=2))
         return 0
     out = Path(a.out_dir)
-    out.mkdir(parents=True, exist_ok=True)
-    engines = ["godot", "unity", "unreal", "wgsl"] if a.engine == "all" else [a.engine]
-    written = {}
-    for eng in engines:
-        p = out / f"{a.preset}{EXT_MAP[eng]}"
-        code = _unreal_hlsl(a.preset) if eng == "unreal" else SHADERS[a.preset][eng]
-        p.write_text(code, encoding="utf-8")
-        written[eng] = str(p)
+    try:
+        out.mkdir(parents=True, exist_ok=True)
+        engines = ["godot", "unity", "unreal", "wgsl"] if a.engine == "all" else [a.engine]
+        written = {}
+        for eng in engines:
+            p = out / f"{a.preset}{EXT_MAP[eng]}"
+            code = _unreal_hlsl(a.preset) if eng == "unreal" else SHADERS[a.preset][eng]
+            p.write_text(code, encoding="utf-8")
+            written[eng] = str(p)
+    except OSError as e:
+        print(json.dumps({"ok": False, "err": str(e)}, indent=2))
+        return 1
     print(json.dumps({"ok": True, "preset": a.preset, "files": written}, indent=2))
     return 0
 

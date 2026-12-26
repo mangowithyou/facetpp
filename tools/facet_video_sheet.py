@@ -85,9 +85,10 @@ def _build_sheets_pil(frames: list[tuple[Path, float]], out_dir: Path, cols: int
     per_sheet = max(1, cols * rows)
     font = ImageFont.load_default()
     sheets: list[str] = []
-    sample = Image.open(frames[0][0]).convert("RGB")
-    tw = tile_w
-    th = max(32, int(round(sample.height * (tw / max(1, sample.width)))))
+    with Image.open(frames[0][0]) as raw_sample:
+        sample = raw_sample.convert("RGB")
+        tw = tile_w
+        th = max(32, int(round(sample.height * (tw / max(1, sample.width)))))
     pad = 4
     hdr = 22
     cell_h = th + hdr
@@ -101,7 +102,8 @@ def _build_sheets_pil(frames: list[tuple[Path, float]], out_dir: Path, cols: int
             r, c = divmod(i, cols)
             x = pad + c * (tw + pad)
             y = pad + r * (cell_h + pad)
-            im = Image.open(fp).convert("RGB").resize((tw, th), Image.Resampling.LANCZOS)
+            with Image.open(fp) as raw_im:
+                im = raw_im.convert("RGB").resize((tw, th), Image.Resampling.LANCZOS)
             canvas.paste(im, (x, y + hdr))
             fnum = s_idx * per_sheet + i + 1
             draw.rectangle([x, y, x + tw, y + hdr - 1], fill=(22, 29, 41))
@@ -114,12 +116,15 @@ def _build_sheets_pil(frames: list[tuple[Path, float]], out_dir: Path, cols: int
 
 def _build_sheets_ffmpeg(frames: list[tuple[Path, float]], out_dir: Path, cols: int, rows: int, tile_w: int) -> list[str]:
     with tempfile.TemporaryDirectory() as td:
-        td_p = Path(td)
-        for idx, (fp, _ts) in enumerate(frames, 1):
-            shutil.copy2(fp, td_p / f"s_{idx:05d}.png")
+        list_p = Path(td) / "frames.txt"
+        lines = []
+        for fp, _ts in frames:
+            esc = str(fp.resolve()).replace("'", "'\\''")
+            lines.append(f"file '{esc}'\n")
+        list_p.write_text("".join(lines), encoding="utf-8")
         out_pat = str(out_dir / "sheet_%03d.png")
         r = subprocess.run(
-            ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-i", str(td_p / "s_%05d.png"), "-vf", f"scale={tile_w}:-2,tile={cols}x{rows}:padding=4:margin=4", out_pat],
+            ["ffmpeg", "-hide_banner", "-loglevel", "error", "-y", "-f", "concat", "-safe", "0", "-i", str(list_p), "-vf", f"scale={tile_w}:-2,tile={cols}x{rows}:padding=4:margin=4", out_pat],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=180,
         )
         if r.returncode != 0:
@@ -128,27 +133,34 @@ def _build_sheets_ffmpeg(frames: list[tuple[Path, float]], out_dir: Path, cols: 
 
 
 def _find_vision_bin() -> Optional[str]:
+    roots = [
+        Path(__file__).resolve().parent.parent / "bin",
+        Path(__file__).resolve().parent.parent / "target" / "release",
+    ]
+    for env_k in ("FACETPP_HOME", "GEMPP_HOME"):
+        val = os.environ.get(env_k)
+        if val:
+            roots.append(Path(val) / "bin")
     for name in ("facet-vision", "gem-vision"):
         p = shutil.which(name)
         if p:
             return p
-        local = Path(__file__).resolve().parent.parent / "bin" / name
-        if local.exists():
-            return str(local)
-        rel = Path(__file__).resolve().parent.parent / "target" / "release" / name
-        if rel.exists():
-            return str(rel)
+        for r in roots:
+            cand = r / (name + (".exe" if os.name == "nt" else ""))
+            if cand.exists():
+                return str(cand)
     return None
 
 
 def _png_to_ppm(png_path: str, ppm_path: Path) -> bool:
     try:
         from PIL import Image
-        im = Image.open(png_path).convert("RGB")
-        w, h = im.size
-        with open(ppm_path, "wb") as f:
-            f.write(f"P6\n{w} {h}\n255\n".encode("ascii"))
-            f.write(im.tobytes())
+        with Image.open(png_path) as raw_im:
+            im = raw_im.convert("RGB")
+            w, h = im.size
+            with open(ppm_path, "wb") as f:
+                f.write(f"P6\n{w} {h}\n255\n".encode("ascii"))
+                f.write(im.tobytes())
         return True
     except Exception:
         pass
@@ -231,6 +243,9 @@ def main() -> int:
     ap.add_argument("--vision", action="store_true", help="Run facet-vision image stats (luma/contrast/NaN) on each generated sheet")
     args = ap.parse_args()
 
+    if not math.isfinite(args.fps) or args.fps <= 0:
+        print(json.dumps({"ok": False, "err": f"invalid --fps value: {args.fps}"}), indent=2)
+        return 1
     fps = args.fps if args.allow_any_fps else max(3.0, min(5.0, args.fps))
     src_p = Path(args.input)
     if not src_p.exists():
@@ -238,11 +253,8 @@ def main() -> int:
         return 1
 
     out_dir = Path(args.out_dir)
-    out_dir.mkdir(parents=True, exist_ok=True)
-    for old in out_dir.glob("sheet_*.png"):
-        old.unlink()
-
     try:
+        out_dir.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory() as td:
             if src_p.is_dir():
                 frames = _collect_dir_frames(src_p, fps, args.src_fps)
@@ -252,6 +264,8 @@ def main() -> int:
                 dur = args.duration if args.duration is not None else _probe_duration(str(src_p))
             if not frames:
                 raise RuntimeError("No frames extracted.")
+            for old in out_dir.glob("sheet_*.png"):
+                old.unlink()
             try:
                 import PIL  # noqa: F401
                 sheets = _build_sheets_pil(frames, out_dir, max(1, args.cols), max(1, args.rows), max(64, args.tile_w))

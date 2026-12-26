@@ -145,11 +145,13 @@ def synth_bunker_ambience(seed: int = 115, dur: float = 6.0) -> np.ndarray:
     wind = 0.6 + 0.4 * np.sin(2.0 * np.pi * t / dur)
     hum = 0.08 * np.sin(2.0 * np.pi * 55.0 * t) + 0.04 * np.sin(2.0 * np.pi * 82.41 * t)
     stereo = np.stack([l * wind * 0.8 + hum, r * wind * 0.8 + hum], axis=1)
-    # Crossfade loop seam (last 0.25s into first 0.25s)
-    fade = int(SR * 0.25)
-    alpha = np.linspace(0.0, 1.0, fade, dtype=np.float32)[:, None]
-    stereo[:fade] = stereo[:fade] * alpha + stereo[-fade:] * (1.0 - alpha)
-    return stereo[:-fade]
+    # Crossfade loop seam (last 0.25s into first 0.25s; clamped safely for short durations)
+    fade = min(int(SR * 0.25), n // 2)
+    if fade > 0:
+        alpha = np.linspace(0.0, 1.0, fade, dtype=np.float32)[:, None]
+        stereo[:fade] = stereo[:fade] * alpha + stereo[-fade:] * (1.0 - alpha)
+        return stereo[:-fade]
+    return stereo
 
 
 def _tone(freqs: list[float], dur: float, attack: float = 0.01, decay: float = 4.0, verb: float = 0.25) -> np.ndarray:
@@ -232,7 +234,11 @@ def main():
     ap.add_argument("-o", "--out-dir", required=True)
     ap.add_argument("--pack", default="zombies", choices=["zombies", "ui", "souls", "charging", "retro", "all"])
     args = ap.parse_args()
-    print(json.dumps(generate_pack(args.out_dir, args.pack), indent=2))
+    try:
+        print(json.dumps(generate_pack(args.out_dir, args.pack), indent=2))
+    except OSError as e:
+        print(json.dumps({"ok": False, "err": str(e)}, indent=2))
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":
