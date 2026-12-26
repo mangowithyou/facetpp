@@ -7,11 +7,10 @@ import argparse
 import json
 import os
 
-import numpy as np
-from PIL import Image
 
-
-def load_gray(path: str | None, size: tuple[int, int], fill: float, invert: bool = False) -> np.ndarray:
+def load_gray(path: str | None, size: tuple[int, int], fill: float, invert: bool = False):
+    import numpy as np
+    from PIL import Image
     if not path:
         arr = np.full((size[1], size[0]), int(round(fill * 255.0)), dtype=np.uint8)
         return (255 - arr) if invert else arr
@@ -40,6 +39,11 @@ def main():
             raise ValueError(f"output path must be a file path: {args.out}")
         if args.size < 0:
             raise ValueError(f"--size must be >= 0 (got {args.size})")
+        try:
+            import numpy as np
+            from PIL import Image
+        except ImportError as imp_err:
+            raise RuntimeError(f"optional dependency missing: {imp_err} (install numpy and pillow)") from imp_err
         ref = next((p for p in (args.ao, args.rough, args.metal) if p), None)
         if ref and not os.path.isfile(ref):
             raise FileNotFoundError(f"texture not found: {ref}")
