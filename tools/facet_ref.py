@@ -166,7 +166,8 @@ def analyze_single_image(path: str) -> dict:
     # Optional cross-check via Facet++ `facet-vision`
     gem_vision_stats = None
     if GEM_VISION and os.path.exists(GEM_VISION):
-        ppm_tmp = path + ".tmp.ppm"
+        fd, ppm_tmp = tempfile.mkstemp(prefix="facet_ref_", suffix=".ppm")
+        os.close(fd)
         try:
             img.resize((min(w, 240), min(h, 240))).save(ppm_tmp, format="PPM")
             out = subprocess.check_output([GEM_VISION, "image", ppm_tmp], text=True, stderr=subprocess.DEVNULL, timeout=20)
@@ -174,8 +175,11 @@ def analyze_single_image(path: str) -> dict:
         except Exception:
             pass
         finally:
-            if os.path.exists(ppm_tmp):
-                os.remove(ppm_tmp)
+            try:
+                if os.path.exists(ppm_tmp):
+                    os.remove(ppm_tmp)
+            except OSError:
+                pass
 
     return {
         "file": os.path.basename(path),
@@ -219,7 +223,11 @@ def build_contact_sheet(paths: list[str], out_path: str, cols: int = 3, tile: in
 def cmd_fetch(args):
     slug = slugify(args.slug or args.query)
     out_dir = os.path.join(REF_ROOT, slug)
-    os.makedirs(out_dir, exist_ok=True)
+    try:
+        os.makedirs(out_dir, exist_ok=True)
+    except OSError as e:
+        print(json.dumps({"ok": False, "err": str(e)}))
+        sys.exit(1)
     candidates = []
     if args.urls:
         for u in args.urls:
@@ -332,7 +340,11 @@ def cmd_clean(args):
     else:
         target = REF_ROOT
     if os.path.exists(target):
-        shutil.rmtree(target)
+        try:
+            shutil.rmtree(target)
+        except OSError as e:
+            print(json.dumps({"ok": False, "err": str(e)}))
+            sys.exit(1)
         print(json.dumps({"ok": True, "removed": target}))
     else:
         print(json.dumps({"ok": True, "removed": None, "note": "already clean"}))

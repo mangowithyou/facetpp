@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased (main)
+- **Reference tool swarm-safety, 3D zip-bomb cap & skill consistency (`facet_ref.py`, `facet_3dfind_prep.py`, `SKILL.md`):**
+  - `facet_ref.py`: replaced shared `path + ".tmp.ppm"` temp file with unique `tempfile.mkstemp()` (avoids swarm collisions) and wrapped `os.makedirs()`/`shutil.rmtree()` in JSON error handlers.
+  - `facet_3dfind_prep.py`: added a `512 MiB` total unpacked-size zip-bomb cap before `zf.extractall()`.
+  - `skill/facetpp/SKILL.md`: updated `facetc render` example from `<scene.gpp>` to `<scene.fpp|.gpp>`.
 - **C11 ECS bounds guards & SVG finite-coordinate hardening (`runtime/gem_rt.h`, `export2d3d.rs`):**
   - `runtime/gem_rt.h`: added `count > cap` and SoA component-pointer `NULL` checks to `gem_ecs_integrate`, `gem_ecs_wrap`, `gem_ecs_count_overlaps`, and `gem_bvh_raycast`; zero-initialized `struct timespec ts = {0, 0}` in `gem_now_ms()`.
   - `export2d3d.rs`: added `f_ok()` finite-float sanitization across all SVG primitives (`el`, `rc`, `ln`, `bz`, `pg`, `lg`, `ar` incl. `start_deg`, `tx`) and clamped radii/sizes/stroke widths non-negative.

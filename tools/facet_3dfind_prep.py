@@ -26,9 +26,14 @@ def find_3d_file(path: str, work_dir: str) -> str:
         os.makedirs(ext_dir, exist_ok=True)
         with zipfile.ZipFile(path, "r") as zf:
             base = os.path.realpath(ext_dir)
+            total_unpacked = 0
+            max_unpacked = 512 * 1024 * 1024  # 512 MiB zip-bomb cap
             for info in zf.infolist():
                 if stat.S_ISLNK(info.external_attr >> 16):
                     raise RuntimeError(f"Unsafe zip symlink rejected: {info.filename}")
+                total_unpacked += max(0, info.file_size)
+                if total_unpacked > max_unpacked:
+                    raise RuntimeError(f"Zip archive exceeds 512 MiB unpacked safety limit: {info.filename}")
                 dest = os.path.realpath(os.path.join(ext_dir, info.filename))
                 if not (dest == base or dest.startswith(base + os.sep)):
                     raise RuntimeError(f"Unsafe zip member rejected (path traversal): {info.filename}")

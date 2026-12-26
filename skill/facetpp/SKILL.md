@@ -56,7 +56,7 @@ Companion CLI tools: `facet-ref`, `facet-perf-audit`, `facet-unreal`, `facet-vid
 | Shaders, Atlases & Budgets | `facet-shader <list\|gen ...>` / `facet-atlas <dir> -o atlas.png` | [references/perf_and_gpu_budgets.md](references/perf_and_gpu_budgets.md) |
 | Unreal Engine 4 & 5 (No UE Install Needed) | `facet-unreal <scaffold [--engine-ver X.Y]\|cvars\|audit\|shader>` | [references/unreal_engine_guide.md](references/unreal_engine_guide.md) |
 | Godot 4, Unity & UE4/UE5 Perf Audit | `facet-perf-audit <project_dir>` | [references/unity_guide.md](references/unity_guide.md) |
-| Video & Multi-View Rendering | `facetc render <scene.gpp> -o out.mp4` | [references/video_and_rendering_guide.md](references/video_and_rendering_guide.md) |
+| Video & Multi-View Rendering | `facetc render <scene.fpp\|.gpp> -o out.mp4` | [references/video_and_rendering_guide.md](references/video_and_rendering_guide.md) |
 | Video / Animation Spreadsheets (3–5 FPS) | `facet-video-sheet <video_or_frames> -o <dir> --fps 3\|4\|5 [--vision]` | [references/video_and_rendering_guide.md](references/video_and_rendering_guide.md) |
 | Android APK & ADB Inspection | `facet-android <apk\|devices\|perf\|logcat\|install>` | [references/android_adb_apk_guide.md](references/android_adb_apk_guide.md) |
 | XML Utilities (UTF-16 safe, entity-guarded) | `facet-xml <validate\|query\|diff\|format\|set [--dry-run] [--no-indent]>` | [references/pc_game_optimization_and_debugging.md](references/pc_game_optimization_and_debugging.md) |
