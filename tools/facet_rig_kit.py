@@ -22,18 +22,24 @@ def _mesh_bounds(objs):
     return mn, mx
 
 
-def strip_existing_rigs(objs):
-    """Remove broken imported armatures and clear parent transforms while preserving mesh visuals."""
-    arms = [o for o in bpy.context.scene.objects if o.type == 'ARMATURE']
+def strip_existing_rigs(objs, remove_all: bool = False):
+    """Remove broken imported armatures and clear parent transforms while preserving mesh visuals.
+    By default removes only armatures referenced by `objs` (unless `remove_all=True`).
+    """
+    linked_arms = set()
     for o in objs:
         for mod in list(o.modifiers):
             if mod.type == 'ARMATURE':
+                if mod.object and mod.object.type == 'ARMATURE':
+                    linked_arms.add(mod.object)
                 o.modifiers.remove(mod)
         if o.parent and o.parent.type == 'ARMATURE':
+            linked_arms.add(o.parent)
             mw = o.matrix_world.copy()
             o.parent = None
             o.matrix_world = mw
         o.vertex_groups.clear()
+    arms = [o for o in bpy.context.scene.objects if o.type == 'ARMATURE'] if remove_all else list(linked_arms)
     for a in arms:
         bpy.data.objects.remove(a, do_unlink=True)
     return len(arms)

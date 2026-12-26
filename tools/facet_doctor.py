@@ -12,7 +12,7 @@ import sys
 from pathlib import Path
 
 HOME = Path.home()
-GEM_HOME = Path(os.environ.get("FACETPP_HOME", str(HOME / ".facet++")))
+GEM_HOME = Path(os.environ.get("FACETPP_HOME", os.environ.get("GEMPP_HOME", str(HOME / ".facet++"))))
 GEM_BIN = GEM_HOME / "bin"
 EXT = ".exe" if os.name == "nt" else ""
 SHIM_EXT = ".cmd" if os.name == "nt" else ""
@@ -93,6 +93,8 @@ def main() -> int:
             "facetc_doc": [str(facetc), "doc", "--json"],
             "facet_vision_selftest": [str(gvis), "selftest"],
             "facet_unreal_cvars": [str(_bin_path("facet-unreal", False)), "cvars", "--ue", "5"],
+            "facet_shader_list": [str(_bin_path("facet-shader", False)), "list"],
+            "facet_video_sheet_help": [str(_bin_path("facet-video-sheet", False)), "--help"],
             "facet_game_opt_sysinfo": [str(_bin_path("facet-game-opt", False)), "sysinfo"],
             "facet_clock_tune_profiles": [str(_bin_path("facet-clock-tune", False)), "profiles"],
         }

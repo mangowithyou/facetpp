@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased (main)
+- **Rig cleanup scoping, XML entity guard in `facet-game-opt`, and `facet-doctor` coverage (`facet_rig_kit.py`, `facet_game_opt.py`, `facet_doctor.py`):**
+  - `facet_rig_kit.py`: scoped `strip_existing_rigs(objs, remove_all=False)` to delete only armatures referenced by `objs` (avoids wiping unrelated rigged characters already in the scene).
+  - `facet_game_opt.py`: rejected XML files containing `<!ENTITY` declarations in both `analyze_config()` and `scan_mods()` (entity-expansion protection), and handled `(OSError, ValueError, SyntaxError)` for corrupt images in `compare_screenshots()`.
+  - `facet_doctor.py`: added `GEMPP_HOME` fallback matching `setup.py` and added `facet-shader`/`facet-video-sheet` smoke checks under `--deep`.
 - **Video-sheet JSON error fix, tex-gen & XML safety (`facet_video_sheet.py`, `facet_tex_gen.py`, `facet_xml.py`):**
   - `facet_video_sheet.py`: fixed `TypeError: print() got an unexpected keyword argument 'indent'` across all validation/missing-input error paths (`indent=2` moved inside `json.dumps()`), validated finite/positive `--src-fps`, `--start >= 0`, and `--duration > 0`, and rejected newline chars in ffmpeg concat paths.
   - `facet_tex_gen.py`: rejected non-finite `--metallic` values cleanly and wrapped `--batch-all` in `try/except (OSError, ValueError)` JSON error handling.

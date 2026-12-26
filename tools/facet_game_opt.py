@@ -312,6 +312,8 @@ def analyze_config(path: str, game: str = "auto", write_out: str | None = None, 
 
     changed = txt
     if ext == ".xml" or "<rage__fwuiSystemSettingsCollection>" in txt:
+        if "<!ENTITY" in txt.upper():
+            return {"ok": False, "err": "rejected XML containing <!ENTITY declaration (entity-expansion protection)", "file": path}
         try:
             root = ET.fromstring(txt)
         except ET.ParseError as e:
@@ -665,7 +667,10 @@ def scan_mods(mod_dir: str) -> dict:
                         xtxt = raw_x.decode("utf-8-sig", errors="replace")
                     else:
                         xtxt = raw_x.decode("utf-8", errors="replace")
-                    ET.fromstring(xtxt)
+                    if "<!ENTITY" in xtxt.upper():
+                        bad_xml.append({"file": rel, "err": "rejected <!ENTITY declaration (entity-expansion protection)"})
+                    else:
+                        ET.fromstring(xtxt)
                 except (ET.ParseError, OSError) as e:
                     bad_xml.append({"file": rel, "err": str(e)})
             if ext in (".lua", ".js", ".cs"):
@@ -730,7 +735,7 @@ def compare_screenshots(before_path: str, after_path: str) -> dict:
             if b_im.size != (a.shape[1], a.shape[0]):
                 b_im = b_im.resize((a.shape[1], a.shape[0]), Image.Resampling.BILINEAR)
             b = np.asarray(b_im, dtype=np.float32) / 255.0
-    except OSError as e:
+    except (OSError, ValueError, SyntaxError) as e:
         return {"ok": False, "err": f"failed to open image: {e}"}
     mse = float(np.mean((a - b) ** 2))
     psnr = 99.0 if mse < 1e-10 else round(10.0 * math.log10(1.0 / mse), 2)
