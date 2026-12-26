@@ -39,7 +39,7 @@ RELEASE_BASE = "https://github.com/mangowithyou/facetpp/releases/latest/download
 VERSION = "0.1.0"
 ROOT = Path(__file__).resolve().parent
 HOME = Path.home()
-GEM_HOME = Path(os.environ.get("FACETPP_HOME", os.environ.get("FACETPP_HOME", str(HOME / ".facet++"))))
+GEM_HOME = Path(os.environ.get("FACETPP_HOME", os.environ.get("GEMPP_HOME", str(HOME / ".facet++"))))
 GEM_BIN = GEM_HOME / "bin"
 GEM_TOOLS = GEM_HOME / "tools"
 CUSTOM_APPS_FILE = GEM_HOME / "custom_apps.json"
@@ -47,7 +47,7 @@ MARKER_START = "<!-- FACETPP:START -->"
 MARKER_END = "<!-- FACETPP:END -->"
 
 RUST_BINS = ["facetc", "facet-vision", "facet-lift", "facet-ipc", "facet-mcp"]
-LEGACY_RUST_ALIASES = {"gemc": "facetc", "gem-vision": "facet-vision", "gem-lift": "facet-lift", "gem-ipc": "facet-ipc", "facet-mcp": "facet-mcp"}
+LEGACY_RUST_ALIASES = {"gemc": "facetc", "gem-vision": "facet-vision", "gem-lift": "facet-lift", "gem-ipc": "facet-ipc", "gem-mcp": "facet-mcp"}
 PY_TOOLS = {
     "facet_ref.py": "facet-ref",
     "facet_perf_audit.py": "facet-perf-audit",

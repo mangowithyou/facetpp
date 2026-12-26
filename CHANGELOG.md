@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased (main)
+- **Legacy Gem++ installer bugs fixed (`setup.py`):** restored `GEMPP_HOME` fallback (previously duplicated `FACETPP_HOME`) and fixed `LEGACY_RUST_ALIASES` key `"gem-mcp": "facet-mcp"` (previously `"facet-mcp": "facet-mcp"`, skipping the `gem-mcp` alias).
+- **Cross-tool reference palette & texture fixes (`facet_blender_hero_kit.py`, `facet_tex_gen.py`):** fixed `load_ref_palette()` to parse `facet-ref` dict palette entries (`{"hex": "#...", "pct": ...}`) alongside legacy strings and close manifest file handles cleanly; guarded `_hex_to_rgb01` against malformed hex and clamped PBR texture `--size` to `[16, 4096]`.
 - **ECS full-table safety (`facet-core`):** added `EcsSoA::try_spawn` and updated `fill_procedural` so spawning into a full ECS table stops cleanly instead of silently overwriting entity `0`.
 - **Perf audit, SFX, APK & shader fixes:** `facet-perf-audit` now tracks Unreal `::Tick()` brace depth accurately (no early exit on nested `if {}` blocks), reports exact `.tscn`/`.gd` shadow-light locations, closes file handles cleanly, and exits non-zero on error; `facet-sfx-gen` adds optional `scipy.signal.lfilter` acceleration plus empty/NaN WAV guards; `facet-android` exits non-zero on failure and blocks `adb install` on corrupt APKs; `facet-shader` adds dedicated UE4/UE5 HLSL for `charging_glow_ring` and `hologram`.
 - **PPM bounds/NaN safety & portable C11 emit (`facet-core`):** validated `maxv` (`finite && > 0`), checked-mul overflow, and `16M`-pixel cap in `ImageBuffer::read_ppm`; replaced GCC-only `__attribute__((unused))` with portable `FACET_UNUSED` macro and escaped `\n`/`\r`/`\t` in emitted C11 string literals.

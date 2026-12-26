@@ -15,7 +15,10 @@ def _hex_to_rgb01(hx: str) -> np.ndarray:
     h = hx.strip().lstrip("#")
     if len(h) != 6:
         return np.array([0.6, 0.55, 0.5], dtype=np.float32)
-    return np.array([int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)], dtype=np.float32) / 255.0
+    try:
+        return np.array([int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)], dtype=np.float32) / 255.0
+    except ValueError:
+        return np.array([0.6, 0.55, 0.5], dtype=np.float32)
 
 
 def _tile_noise(size: int, freq: int, rng: np.random.Generator) -> np.ndarray:
@@ -105,6 +108,7 @@ def generate_pbr_textures(
     if preset not in PRESET_DEFAULTS:
         raise ValueError(f"unknown preset '{preset}', choose from {sorted(PRESET_DEFAULTS)}")
     def_hex, def_metal, norm_str = PRESET_DEFAULTS[preset]
+    size = max(16, min(int(size), 4096))
     base = _hex_to_rgb01(base_hex or def_hex)
     metal_val = float(def_metal if metallic_override is None else metallic_override)
     rng = np.random.default_rng(seed)
