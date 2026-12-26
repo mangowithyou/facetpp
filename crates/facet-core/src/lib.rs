@@ -239,4 +239,31 @@ mod tests {
         assert_eq!(p.old, "mv 1 0");
         assert_eq!(p.new, "cp 1 0");
     }
+
+    #[test]
+    fn test_shader_emit_clamps_params_and_sanitizes_comment() {
+        use crate::ast::ShaderDecl;
+        use crate::emit::{emit_glsl_frag, emit_glsl_vert, emit_wgsl};
+        let src = "m sh_ok 1 1\n";
+        let mut prog = compile_source("sh", src).unwrap();
+        prog.header.id = "bad\nfloat inject = 1.0;".into();
+        prog.shaders.push(ShaderDecl {
+            id: 0,
+            kind: 0,
+            roughness: 500,
+            metallic: -40,
+            exposure: 99999,
+            line: 1,
+        });
+        let wgsl = emit_wgsl(&prog);
+        let vert = emit_glsl_vert(&prog);
+        let frag = emit_glsl_frag(&prog);
+        for txt in [&wgsl, &vert, &frag] {
+            assert!(!txt.contains("\nfloat inject"), "newline escaped in shader comment");
+        }
+        assert!(wgsl.contains("mix(128.0, 4.0, 1.000)) * 0.080"));
+        assert!(wgsl.contains("* 16.000;"));
+        assert!(frag.contains("mix(128.0, 4.0, 1.000)) * 0.080"));
+        assert!(frag.contains("* 16.000;"));
+    }
 }

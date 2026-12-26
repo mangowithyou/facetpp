@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased (main)
+- **Shader emitter clamping/comment safety & `facet-game-opt` detection/temp-file fixes (`emit.rs`, `facet_game_opt.py`):**
+  - `emit.rs`: sanitized `prog.header.id` via `c_comment_safe()` in `emit_wgsl`, `emit_glsl_vert`, and `emit_glsl_frag` (prevents newline comment breakout), and clamped `rough` (`[0, 1]`), `metal` (`[0, 1]`), and `expos` (`[0, 16]`) to prevent negative `pow()` exponents (NaN/UB in WGSL & GLSL ES 3.00). Added unit test `test_shader_emit_clamps_params_and_sanitizes_comment` (`30/30` `facet-core` tests passing).
+  - `facet_game_opt.py`: narrowed RDR2 auto-detection from substring `"rage"` (which false-matched `"storage"`, `"average"`, `"coverage"`, `"garage"`) to `"rage__fwui"`, case-insensitive `"treetessellation"`, and `"ksettingapi_vulkan"`; replaced hardcoded `.gemtmp` writes with `tempfile.mkstemp()` (avoids swarm write collisions) with cleanup on failure, and rejected directory paths for `--write-optimized`.
 - **Web loader bounds, clock-tune udev/NaN, Android APK & installer symlink fixes (`facet-load.js`, `facet_clock_tune.py`, `facet_android.py`, `setup.py`):**
   - `web/facet-load.js`: added exact `need(n)` byte-bounds checks before every `DataView` read in `decodeGemb()`, rejected `s === 28 && b > 0x0f` LEB128 overflow, removed the off-by-4 `o < u8.length - 4` stmt-loop guard, clamped canvas dimensions (`[1, 8192]`) and `meta.cam.fov` (`[20, 120]`), skipped non-finite entities in `drawWorld()`, and wrapped `state.ws.close()` in `try/catch`.
   - `facet_clock_tune.py`: fixed broken single-quote shell word-splitting in `_udev_run()` using two-layer double-quote escaping (with newline/NUL rejection and `+` allowed in safe paths like `.facet++`), and rejected non-finite `--pl1-w`/`--pl2-w`/`--thermal-limit`/`--poll` CLI values and RAPL writes.

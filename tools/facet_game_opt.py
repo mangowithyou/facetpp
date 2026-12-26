@@ -17,6 +17,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import xml.etree.ElementTree as ET
 
 
@@ -289,7 +290,8 @@ def analyze_config(path: str, game: str = "auto", write_out: str | None = None, 
     findings = []
 
     if game == "auto":
-        if "rage" in txt.lower() or "treeTessellation" in txt or "kSettingAPI_Vulkan" in txt:
+        tl = txt.lower()
+        if "rage__fwui" in tl or "treetessellation" in tl or "ksettingapi_vulkan" in tl:
             game = "rdr2"
         elif "raytracingquality" in txt.lower() or ("volumetriceffectquality" in txt.lower() and ext == ".xml"):
             game = "eldenring"
@@ -443,18 +445,27 @@ def analyze_config(path: str, game: str = "auto", write_out: str | None = None, 
     backup = None
     if write_out:
         out_abs = os.path.abspath(write_out)
+        if os.path.isdir(out_abs):
+            return {"ok": False, "err": f"output path is a directory: {out_abs}"}
+        os.makedirs(os.path.dirname(out_abs) or ".", exist_ok=True)
         if os.path.exists(out_abs):
             backup = out_abs + ".bak"
             shutil.copy2(out_abs, backup)
-        os.makedirs(os.path.dirname(out_abs) or ".", exist_ok=True)
-        tmp_abs = out_abs + ".gemtmp"
-        if isinstance(changed, bytes):
-            with open(tmp_abs, "wb") as f:
-                f.write(changed)
-        else:
-            with open(tmp_abs, "w", encoding=orig_enc) as f:
-                f.write(changed)
-        os.replace(tmp_abs, out_abs)
+        fd, tmp_abs = tempfile.mkstemp(dir=os.path.dirname(out_abs) or ".", prefix=".facet_cfg_")
+        try:
+            if isinstance(changed, bytes):
+                with os.fdopen(fd, "wb") as f:
+                    f.write(changed)
+            else:
+                with os.fdopen(fd, "w", encoding=orig_enc) as f:
+                    f.write(changed)
+            os.replace(tmp_abs, out_abs)
+        except Exception:
+            try:
+                os.unlink(tmp_abs)
+            except OSError:
+                pass
+            raise
         wrote = out_abs
 
     return {

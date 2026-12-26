@@ -485,16 +485,16 @@ pub fn emit_c11(prog: &Program) -> String {
 
 pub fn emit_wgsl(prog: &Program) -> String {
     let mut s = String::with_capacity(2048);
-    let _ = writeln!(s, "// Generated WGSL shader bundle by facetc v0.3 for module {}", prog.header.id);
+    let _ = writeln!(s, "// Generated WGSL shader bundle by facetc v0.3 for module {}", c_comment_safe(&prog.header.id));
     let _ = writeln!(s, "struct Uniforms {{ mvp: mat4x4<f32>, cam_pos: vec4<f32>, light_dir: vec4<f32>, params: vec4<f32>, }};");
     let _ = writeln!(s, "@group(0) @binding(0) var<uniform> u: Uniforms;");
     let _ = writeln!(s, "struct VsIn {{ @location(0) pos: vec3<f32>, @location(1) norm: vec3<f32>, @location(2) color: vec4<f32>, }};");
     let _ = writeln!(s, "struct VsOut {{ @builtin(position) clip: vec4<f32>, @location(0) wnorm: vec3<f32>, @location(1) wpos: vec3<f32>, @location(2) color: vec4<f32>, }};");
     let _ = writeln!(s, "@vertex fn vs_main(in: VsIn) -> VsOut {{ var out: VsOut; out.clip = u.mvp * vec4<f32>(in.pos, 1.0); out.wnorm = normalize(in.norm); out.wpos = in.pos; out.color = in.color; return out; }}");
     let shd = prog.shaders.first();
-    let rough = shd.map(|x| x.roughness as f32 / 100.0).unwrap_or(0.45);
-    let metal = shd.map(|x| x.metallic as f32 / 100.0).unwrap_or(0.2);
-    let expos = shd.map(|x| x.exposure as f32 / 100.0).unwrap_or(1.0);
+    let rough = shd.map(|x| (x.roughness as f32 / 100.0).clamp(0.0, 1.0)).unwrap_or(0.45);
+    let metal = shd.map(|x| (x.metallic as f32 / 100.0).clamp(0.0, 1.0)).unwrap_or(0.2);
+    let expos = shd.map(|x| (x.exposure as f32 / 100.0).clamp(0.0, 16.0)).unwrap_or(1.0);
     let _ = writeln!(s, "@fragment fn fs_main(in: VsOut) -> @location(0) vec4<f32> {{");
     let _ = writeln!(s, "  let n = normalize(in.wnorm); let l = normalize(u.light_dir.xyz); let v = normalize(u.cam_pos.xyz - in.wpos); let h = normalize(l + v);");
     let _ = writeln!(s, "  let ndl = max(dot(n, l), 0.0); let spec = pow(max(dot(n, h), 0.0), mix(128.0, 4.0, {:.3})) * {:.3};", rough * rough, 0.08 + 0.92 * metal);
@@ -507,18 +507,18 @@ pub fn emit_wgsl(prog: &Program) -> String {
 pub fn emit_glsl_vert(prog: &Program) -> String {
     format!(
         "#version 300 es\n// facetc v0.3 module {}\nlayout(location=0) in vec3 a_pos;\nlayout(location=1) in vec3 a_norm;\nlayout(location=2) in vec4 a_col;\nuniform mat4 u_mvp;\nout vec3 v_norm;\nout vec3 v_pos;\nout vec4 v_col;\nvoid main() {{\n  v_norm = normalize(a_norm);\n  v_pos = a_pos;\n  v_col = a_col;\n  gl_Position = u_mvp * vec4(a_pos, 1.0);\n}}\n",
-        prog.header.id
+        c_comment_safe(&prog.header.id)
     )
 }
 
 pub fn emit_glsl_frag(prog: &Program) -> String {
     let shd = prog.shaders.first();
-    let rough = shd.map(|x| x.roughness as f32 / 100.0).unwrap_or(0.45);
-    let metal = shd.map(|x| x.metallic as f32 / 100.0).unwrap_or(0.2);
-    let expos = shd.map(|x| x.exposure as f32 / 100.0).unwrap_or(1.0);
+    let rough = shd.map(|x| (x.roughness as f32 / 100.0).clamp(0.0, 1.0)).unwrap_or(0.45);
+    let metal = shd.map(|x| (x.metallic as f32 / 100.0).clamp(0.0, 1.0)).unwrap_or(0.2);
+    let expos = shd.map(|x| (x.exposure as f32 / 100.0).clamp(0.0, 16.0)).unwrap_or(1.0);
     format!(
         "#version 300 es\nprecision highp float;\n// facetc v0.3 module {}\nuniform vec3 u_cam_pos;\nuniform vec3 u_light_dir;\nin vec3 v_norm;\nin vec3 v_pos;\nin vec4 v_col;\nout vec4 frag_col;\nvoid main() {{\n  vec3 n = normalize(v_norm);\n  vec3 l = normalize(u_light_dir);\n  vec3 v = normalize(u_cam_pos - v_pos);\n  vec3 h = normalize(l + v);\n  float ndl = max(dot(n, l), 0.0);\n  float spec = pow(max(dot(n, h), 0.0), mix(128.0, 4.0, {:.3})) * {:.3};\n  vec3 col = (v_col.rgb * (vec3(0.12, 0.14, 0.20) + vec3(ndl)) + vec3(spec)) * {:.3};\n  frag_col = vec4(col / (col + vec3(1.0)), v_col.a);\n}}\n",
-        prog.header.id,
+        c_comment_safe(&prog.header.id),
         rough * rough,
         0.08 + 0.92 * metal,
         expos
