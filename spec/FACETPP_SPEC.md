@@ -53,7 +53,7 @@ NL         := "\n" ;
 
 Rules:
 - Leading spaces, trailing spaces, tabs, multiple consecutive spaces, and empty lines are forbidden in strict canonical mode (the lexer records exact byte/token offset and emits `E_FORMAT` when violated, with one-turn patch; `facetc --lenient` is not permitted for strict `.gpp` modules so every AI emits identical output).
-- Wait: trailing single `\n` at EOF is canonical POSIX standard and permitted.
+- Note: a single trailing `\n` at EOF is canonical POSIX standard and permitted.
 - String literals are restricted to `S <str_id> "<text>"` (module metadata, asset keys, IPC paths, FFI symbol names).
 
 ---

@@ -335,10 +335,15 @@ def release_asset_name(os_id: str, arch: str) -> str | None:
 def _safe_extract_tar(tf: tarfile.TarFile, dest: Path) -> None:
     base = dest.resolve()
     for m in tf.getmembers():
+        if m.issym() or m.islnk() or m.isdev():
+            raise ValueError(f"unsafe tar entry (link/device): {m.name}")
         target = (base / m.name).resolve()
         if base != target and base not in target.parents:
             raise ValueError(f"unsafe tar entry: {m.name}")
-    tf.extractall(base)
+    if sys.version_info >= (3, 12):
+        tf.extractall(base, filter="data")
+    else:
+        tf.extractall(base)
 
 
 def _safe_extract_zip(zf: zipfile.ZipFile, dest: Path) -> None:
@@ -389,23 +394,28 @@ def try_install_prebuilt(sysinfo: dict[str, Any], dry_run: bool) -> bool:
         with tempfile.TemporaryDirectory() as td:
             td_p = Path(td)
             archive_p = td_p / asset
-            urllib.request.urlretrieve(url, archive_p)
+            with urllib.request.urlopen(url, timeout=60) as resp, archive_p.open("wb") as out_f:
+                shutil.copyfileobj(resp, out_f)
             try:
-                sums_txt = urllib.request.urlopen(sums_url, timeout=15).read().decode("utf-8", errors="ignore")
-                expected = None
-                for ln in sums_txt.splitlines():
-                    parts = ln.split()
-                    if len(parts) >= 2 and parts[-1].lstrip("*") == asset:
-                        expected = parts[0].lower()
-                        break
-                if expected:
-                    actual = _sha256_file(archive_p)
-                    if actual != expected:
-                        print(f"[!] SHA-256 mismatch for {asset} (expected {expected[:12]}..., got {actual[:12]}...). Falling back to source build.")
-                        return False
-                    print(f"  SHA-256 verified ({actual[:12]}...)")
+                with urllib.request.urlopen(sums_url, timeout=15) as sr:
+                    sums_txt = sr.read().decode("utf-8", errors="ignore")
             except Exception as e:
-                print(f"  [i] Skipping SHA-256 verification ({e})")
+                print(f"  [!] Could not fetch SHA256SUMS.txt ({e}); refusing unverified archive and falling back to source build.")
+                return False
+            expected = None
+            for ln in sums_txt.splitlines():
+                parts = ln.split()
+                if len(parts) >= 2 and parts[-1].lstrip("*") == asset:
+                    expected = parts[0].lower()
+                    break
+            if not expected:
+                print(f"  [!] {asset} missing from SHA256SUMS.txt; refusing unverified archive and falling back to source build.")
+                return False
+            actual = _sha256_file(archive_p)
+            if actual != expected:
+                print(f"[!] SHA-256 mismatch for {asset} (expected {expected[:12]}..., got {actual[:12]}...). Falling back to source build.")
+                return False
+            print(f"  SHA-256 verified ({actual[:12]}...)")
             ext_dir = td_p / "extracted"
             ext_dir.mkdir()
             if asset.endswith(".zip"):

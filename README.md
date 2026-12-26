@@ -86,16 +86,16 @@ After installing a `.deb`, `.rpm`, `.pkg`, or `.exe`, run `facetpp-setup` to aut
 ### Zero-Dependency Rust Core (`crates/`)
 | Binary (Legacy Alias) | Purpose |
 |---|---|
-| `facetc` (`gemc`) | Flat-SSA `.fpp`/`.gpp` compiler, deterministic VM, self-healing JSON diagnostics + `patch`, `fmt`, `stats`, `doc --json`, `.gemb` / `.gwasm` / C11 / WGSL / GLSL / SVG emission, and `ffmpeg` video render |
+| `facetc` (`gemc`) | Flat-SSA `.fpp`/`.gpp` compiler, deterministic VM, self-healing JSON diagnostics + `patch`, `outline`, `fmt [--check]`, `stats`, `disasm`, `doc --json`, `.gemb` / `.gwasm` / C11 / WGSL / GLSL / SVG emission, and `ffmpeg` video render |
 | `facet-vision` (`gem-vision`) | Headless image histogram/NaN/exposure inspection, frame diffs, and OBJ manifold/topology checks |
-| `facet-lift` (`gem-lift`) | Transpiler lifting JS/Three.js, Python, GDScript, C#, and Blender `bpy` snippets to canonical `.fpp`/`.gpp` |
+| `facet-lift` (`gem-lift`) | Transpiler lifting JS/Three.js, Python, GDScript, C#, Unreal C++ (`.cpp`/`.h`), Rust Bevy/`wgpu`, WGSL, and Blender `bpy` snippets to canonical `.fpp`/`.gpp` |
 | `facet-ipc` (`gem-ipc`) | Capability-gated local IPC (`loopback` Unix sockets on POSIX, `tcp-loopback` on all OSes, and built-in WebSocket server) |
 | `facet-mcp` (`gem-mcp`) | Zero-dependency JSON-RPC 2.0 stdio MCP server exposing **17** `facet_*` tools (also dispatches legacy `gem_*` tool names) |
 
 ### Compact Headless CLI Tools (`tools/`)
 Pure-CLI companion utilities routed by [skill/facetpp/SKILL.md](skill/facetpp/SKILL.md) (legacy `gem-*` aliases installed automatically):
-- `facet-video-sheet` — 3–5 FPS timestamped contact-sheet ("spreadsheet") generator for animations, gameplay clips, and videos (used whenever an AI lacks native video input).
-- `facet-unreal` — Zero-download **Unreal Engine 4 & 5** scaffolder (`.uproject`, `DefaultEngine.ini`, `DefaultScalability.ini`, C++ `BreakableProp.{h,cpp}`, `.usf` HLSL shaders), CVar profiles, and static project audits — no UE install required.
+- `facet-video-sheet` — 3–5 FPS timestamped contact-sheet ("spreadsheet") generator with optional `--vision` (`facet-vision` luma/contrast/NaN stats) for animations, gameplay clips, and videos (used whenever an AI lacks native video input).
+- `facet-unreal` — Zero-download **Unreal Engine 4 & 5** scaffolder (`.uproject` with `--engine-ver`, `DefaultEngine.ini`, `DefaultScalability.ini`, C++ `BreakableProp.{h,cpp}`, `.usf` HLSL shaders), CVar profiles, and static project audits — no UE install required.
 - `facet-game-opt` — Cross-platform bug fixing & performance diagnostics (Linux, Windows, macOS, BSD; UTF-16LE-safe `.bak` config editing, shader caches, MangoHud CSV stats, `mem-tune`, standalone HTML report).
 - `facet-clock-tune` — Cross-platform CPU & GPU AC-vs-battery power tuner & advisory (Linux sysfs/RAPL with thermal hysteresis, macOS `pmset`, Windows `powercfg`, OpenBSD `apm`, FreeBSD `powerd`).
 - `facet-tex-gen` / `facet-orm-pack` / `facet-atlas` — 16 tileable PBR presets, ORM channel packing, and tight sprite/texture atlas packing.

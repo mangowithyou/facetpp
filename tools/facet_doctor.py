@@ -90,7 +90,8 @@ def main() -> int:
         gvis = _bin_path("facet-vision", True)
         checks = {
             "facetc_doc": [str(facetc), "doc", "--json"],
-            "gem_vision_selftest": [str(gvis), "selftest"],
+            "facet_vision_selftest": [str(gvis), "selftest"],
+            "facet_unreal_cvars": [str(_bin_path("facet-unreal", False)), "cvars", "--ue", "5"],
         }
         for name, cmd in checks.items():
             try:
