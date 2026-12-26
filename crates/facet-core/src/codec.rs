@@ -315,7 +315,14 @@ pub fn decode_gemb(data: &[u8]) -> Result<Program, String> {
     let n_arena = r.u16()? as usize;
     let n_tbl = r.u16()? as usize;
     let _n_fn = r.u16()?;
-    let _body_len = r.u32()?;
+    let body_len = r.u32()? as usize;
+    let actual_body_len = r.data.len().saturating_sub(24);
+    if body_len != actual_body_len {
+        return Err(format!(
+            "GEMB body_len mismatch: header={} actual={}",
+            body_len, actual_body_len
+        ));
+    }
 
     let mod_id = r.str()?;
     let fixed_hz = r.u32()?;
@@ -459,6 +466,13 @@ pub fn decode_gemb(data: &[u8]) -> Result<Program, String> {
                 raw_line: String::new(),
             },
         });
+    }
+
+    if r.pos != r.data.len() {
+        return Err(format!(
+            "GEMB has {} trailing byte(s) after instruction stream",
+            r.data.len() - r.pos
+        ));
     }
 
     Ok(Program {
@@ -730,6 +744,29 @@ mod tests {
         assert!(extract_gemb_from_gwasm(&bad_leb).is_err());
         let bad_len = [b'\0', b'a', b's', b'm', 1, 0, 0, 0, 0, 0xff, 0xff, 0xff, 0xff, 0x0f];
         assert!(extract_gemb_from_gwasm(&bad_len).is_err());
+    }
+
+    #[test]
+    fn test_decode_gemb_rejects_bad_body_len_and_trailing_bytes() {
+        let prog = compile_source("t", "m t 1 16\n").unwrap();
+        let mut bad_len = encode_gemb(&prog);
+        // Header body_len is at bytes 20..24; bump by 1 and recompute CRC.
+        let bl = u32::from_le_bytes([bad_len[20], bad_len[21], bad_len[22], bad_len[23]]);
+        bad_len[20..24].copy_from_slice(&(bl + 1).to_le_bytes());
+        let n = bad_len.len();
+        let crc = crc32_ieee(&bad_len[..n - 4]);
+        bad_len[n - 4..n].copy_from_slice(&crc.to_le_bytes());
+        assert!(decode_gemb(&bad_len).is_err());
+
+        let mut trailing = encode_gemb(&prog);
+        let t_n = trailing.len();
+        trailing.truncate(t_n - 4);
+        trailing.push(0xAA);
+        let bl2 = u32::from_le_bytes([trailing[20], trailing[21], trailing[22], trailing[23]]);
+        trailing[20..24].copy_from_slice(&(bl2 + 1).to_le_bytes());
+        let crc2 = crc32_ieee(&trailing);
+        trailing.extend_from_slice(&crc2.to_le_bytes());
+        assert!(decode_gemb(&trailing).is_err());
     }
 
     #[test]

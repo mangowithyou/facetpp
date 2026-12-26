@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased (main)
+- **16-bit PPM support, `.gemb` strict bounds, hologram `pow()` NaN safety & brace-safe audits (`vision.rs`, `codec.rs`, `facet_shader_gen.py`, `facet_perf_audit.py`):**
+  - `vision.rs`: added Netpbm 16-bit big-endian `P6` decoding (`255 < maxval <= 65535`) so 16-bit PNGs converted via ImageMagick decode cleanly instead of garbling pixels, and rejected `maxval > 65535`.
+  - `codec.rs`: validated `.gemb` header `body_len` against payload size and rejected trailing garbage bytes after the instruction stream (with unit tests).
+  - `facet_shader_gen.py`: clamped `pow(max(1e-4, ...), 2.5)` in all 4 `hologram` shader backends (prevents `pow(0.0, 2.5)` NaNs on mobile/Metal/Vulkan drivers) and switched Godot `crt_scanline` `hint_screen_texture` from `filter_linear_mipmap` to `filter_linear` (avoids wasted full-screen mipmap passes).
+  - `facet_perf_audit.py`: added `_brace_delta()` to strip double-quoted strings and `//` comments before counting `{`/`}` in Unity `Update()` and Unreal `::Tick()` scanners.
 - **Compiler `outline` shader-liveness fix, ORM pack guards & spec/reference sync (`facetc`, `facet_orm_pack.py`, `spec/`, `skill/`, `examples/ANNOTATIONS.md`):**
   - `facetc`: fixed `outline` shader liveness — `eb` arg `2` is the `dt` register (not a shader ID); now collects used shaders from `prog.batches` (`gi`) and `gw` arg `0`, and removed the guard that suppressed `unused_shaders` when zero shaders were referenced.
   - `facet_orm_pack.py`: rejected negative `--size`, directory input paths, and empty/directory `--out` paths cleanly with JSON errors.

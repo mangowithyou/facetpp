@@ -86,8 +86,8 @@ impl ImageBuffer {
         let w: usize = next_tok(&data, &mut pos)?.parse().map_err(|_| "bad width")?;
         let h: usize = next_tok(&data, &mut pos)?.parse().map_err(|_| "bad height")?;
         let maxv: f32 = next_tok(&data, &mut pos)?.parse().map_err(|_| "bad maxval")?;
-        if !maxv.is_finite() || maxv <= 0.0 {
-            return Err("Invalid PPM maxval (must be finite and > 0)".into());
+        if !maxv.is_finite() || maxv <= 0.0 || maxv > 65535.0 {
+            return Err("Invalid PPM maxval (must be finite and in 1..=65535)".into());
         }
         let px_count = w.checked_mul(h).ok_or("PPM dimensions overflow")?;
         if px_count == 0 || px_count > 16_777_216 {
@@ -99,16 +99,34 @@ impl ImageBuffer {
             if pos < data.len() && data[pos].is_ascii_whitespace() {
                 pos += 1;
             }
-            let need = px_count.checked_mul(3).ok_or("PPM payload overflow")?;
-            let end = pos.checked_add(need).ok_or("PPM payload offset overflow")?;
-            if end > data.len() {
-                return Err("Truncated PPM P6 pixel payload".into());
-            }
-            for chunk in data[pos..end].chunks_exact(3) {
-                rgba.push(chunk[0] as f32 / maxv);
-                rgba.push(chunk[1] as f32 / maxv);
-                rgba.push(chunk[2] as f32 / maxv);
-                rgba.push(1.0);
+            if maxv > 255.0 {
+                // Netpbm 16-bit binary P6: 2-byte big-endian samples per channel (6 bytes/px).
+                let need = px_count.checked_mul(6).ok_or("PPM payload overflow")?;
+                let end = pos.checked_add(need).ok_or("PPM payload offset overflow")?;
+                if end > data.len() {
+                    return Err("Truncated 16-bit PPM P6 pixel payload".into());
+                }
+                for chunk in data[pos..end].chunks_exact(6) {
+                    let r = u16::from_be_bytes([chunk[0], chunk[1]]) as f32 / maxv;
+                    let g = u16::from_be_bytes([chunk[2], chunk[3]]) as f32 / maxv;
+                    let b = u16::from_be_bytes([chunk[4], chunk[5]]) as f32 / maxv;
+                    rgba.push(r);
+                    rgba.push(g);
+                    rgba.push(b);
+                    rgba.push(1.0);
+                }
+            } else {
+                let need = px_count.checked_mul(3).ok_or("PPM payload overflow")?;
+                let end = pos.checked_add(need).ok_or("PPM payload offset overflow")?;
+                if end > data.len() {
+                    return Err("Truncated PPM P6 pixel payload".into());
+                }
+                for chunk in data[pos..end].chunks_exact(3) {
+                    rgba.push(chunk[0] as f32 / maxv);
+                    rgba.push(chunk[1] as f32 / maxv);
+                    rgba.push(chunk[2] as f32 / maxv);
+                    rgba.push(1.0);
+                }
             }
         } else if magic == "P3" {
             for _ in 0..px_count {
@@ -715,6 +733,25 @@ pub fn detect_contacts(items: &[AabbItem]) -> ContactReport {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_read_ppm_16bit_p6_and_reject_oversized_maxval() {
+        let dir = std::env::temp_dir();
+        let p_16 = dir.join("facet_16bit_test.ppm");
+        // 1x1 16-bit big-endian P6: R=65535, G=32768, B=0
+        let mut bytes = b"P6\n1 1\n65535\n".to_vec();
+        bytes.extend_from_slice(&[0xff, 0xff, 0x80, 0x00, 0x00, 0x00]);
+        fs::write(&p_16, &bytes).unwrap();
+        let img = ImageBuffer::read_ppm(&p_16).expect("16-bit P6 should decode cleanly");
+        let _ = fs::remove_file(&p_16);
+        let px = img.get_pixel(0, 0);
+        assert!((px[0] - 1.0).abs() < 1e-4 && (px[1] - 0.5).abs() < 1e-3 && px[2].abs() < 1e-4);
+
+        let p_huge_mv = dir.join("facet_huge_maxv.ppm");
+        let _ = fs::write(&p_huge_mv, b"P6\n1 1\n70000\n\x00\x00\x00");
+        assert!(ImageBuffer::read_ppm(&p_huge_mv).is_err());
+        let _ = fs::remove_file(&p_huge_mv);
+    }
 
     #[test]
     fn test_read_ppm_rejects_bad_maxval_and_huge_dims() {

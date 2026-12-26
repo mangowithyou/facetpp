@@ -42,6 +42,13 @@ def _rd_text(path: str) -> str:
         return ""
 
 
+def _brace_delta(line: str) -> tuple[int, bool]:
+    """Count net '{' - '}' ignoring double-quoted strings and // comments."""
+    no_str = re.sub(r'"(?:\\.|[^"\\])*"', "", line)
+    code = no_str.split("//", 1)[0]
+    return code.count("{") - code.count("}"), ("}" in code)
+
+
 def audit_godot(proj_dir: str, gpu_info: dict) -> dict:
     findings = []
     pg = os.path.join(proj_dir, "project.godot")
@@ -291,21 +298,22 @@ def audit_unity(proj_dir: str, gpu_info: dict) -> dict:
                         continue
                     if re.search(r"\b(void\s+Update|void\s+FixedUpdate|void\s+LateUpdate)\s*\(", s):
                         in_upd = True
-                        depth = s.count("{") - s.count("}")
+                        depth, saw_close = _brace_delta(s)
                         if "{" in s:
                             body = s.split("{", 1)[1]
                             for bad, msg in bad_pats:
                                 if re.search(bad, body):
                                     update_bad.append(f"{rel}:{i} {msg}")
-                            if depth <= 0 and "}" in body:
+                            if depth <= 0 and saw_close:
                                 in_upd = False
                         continue
                     if in_upd:
-                        depth += s.count("{") - s.count("}")
+                        dd, saw_close = _brace_delta(s)
+                        depth += dd
                         for bad, msg in bad_pats:
                             if re.search(bad, s):
                                 update_bad.append(f"{rel}:{i} {msg}")
-                        if depth <= 0 and "}" in s:
+                        if depth <= 0 and saw_close:
                             in_upd = False
             elif fn.endswith((".unity", ".prefab")):
                 raw = _rd_text(fp)
@@ -438,15 +446,16 @@ def audit_unreal(proj_dir: str, uproj_file: str, gpu_info: dict) -> dict:
                         tick_enabled += 1
                     if re.search(r"::Tick\s*\(", s) and not s.endswith(";"):
                         in_tick = True
-                        tick_depth = s.count("{") - s.count("}")
+                        tick_depth, _ = _brace_delta(s)
                         continue
                     if in_tick:
                         if "UE_LOG(" in s or "AddOnScreenDebugMessage" in s:
                             tick_logs += 1
                         if re.search(r"\bCast<", s):
                             tick_casts += 1
-                        tick_depth += s.count("{") - s.count("}")
-                        if tick_depth <= 0 and "}" in s:
+                        dd, saw_close = _brace_delta(s)
+                        tick_depth += dd
+                        if tick_depth <= 0 and saw_close:
                             in_tick = False
     if tick_enabled > 12:
         findings.append({"sev": "WARN", "area": "cpu", "file": "Source/**/*.cpp", "issue": f"{tick_enabled} actor(s) enable bCanEverTick = true.", "fix": "Disable Tick on static/event-driven actors or use timers/delegates."})

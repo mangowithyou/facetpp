@@ -82,7 +82,7 @@ render_mode unshaded, blend_add, depth_draw_never, cull_back;
 uniform vec4 holo_color : source_color = vec4(0.22, 0.74, 0.98, 1.0);
 uniform float scan_speed = 4.0;
 void fragment() {
-    float fres = pow(1.0 - clamp(abs(dot(NORMAL, VIEW)), 0.0, 1.0), 2.5);
+    float fres = pow(max(1e-4, 1.0 - clamp(abs(dot(NORMAL, VIEW)), 0.0, 1.0)), 2.5);
     float scan = 0.6 + 0.4 * sin(FRAGCOORD.y * 0.35 - TIME * scan_speed * 6.0);
     ALBEDO = holo_color.rgb * (0.4 + 1.6 * fres) * scan;
     ALPHA = clamp(0.18 + 0.78 * fres, 0.0, 1.0) * scan;
@@ -107,7 +107,7 @@ void fragment() {
                 return o;
             }
             fixed4 frag(v2f i) : SV_Target {
-                float fres = pow(1.0 - saturate(abs(dot(normalize(i.n), i.v))), 2.5);
+                float fres = pow(max(1e-4, 1.0 - saturate(abs(dot(normalize(i.n), i.v)))), 2.5);
                 float scan = 0.6 + 0.4 * sin(i.pos.y * 0.35 - _Time.y * _Speed * 6.0);
                 return fixed4(_Color.rgb * (0.4 + 1.6 * fres) * scan, saturate(0.18 + 0.78 * fres) * scan);
             }
@@ -119,7 +119,7 @@ void fragment() {
         "wgsl": """struct Params { time: f32, speed: f32, _p0: f32, _p1: f32 };
 @group(0) @binding(0) var<uniform> u: Params;
 @fragment fn fs_main(@location(0) n: vec3<f32>, @location(1) v: vec3<f32>, @builtin(position) pos: vec4<f32>) -> @location(0) vec4<f32> {
-    let fres = pow(1.0 - clamp(abs(dot(normalize(n), normalize(v))), 0.0, 1.0), 2.5);
+    let fres = pow(max(1e-4, 1.0 - clamp(abs(dot(normalize(n), normalize(v))), 0.0, 1.0)), 2.5);
     let scan = 0.6 + 0.4 * sin(pos.y * 0.35 - u.time * u.speed * 6.0);
     let col = vec3<f32>(0.22, 0.74, 0.98) * (0.4 + 1.6 * fres) * scan;
     return vec4<f32>(col, clamp(0.18 + 0.78 * fres, 0.0, 1.0) * scan);
@@ -224,7 +224,7 @@ void fragment() {
     "crt_scanline": {
         "desc": "Retro arcade CRT scanlines + soft vignette (single-pass canvas)",
         "godot": """shader_type canvas_item;
-uniform sampler2D screen_tex : hint_screen_texture, filter_linear_mipmap;
+uniform sampler2D screen_tex : hint_screen_texture, filter_linear;
 uniform float scan_strength : hint_range(0.0, 0.5) = 0.18;
 void fragment() {
     vec2 uv = SCREEN_UV;
@@ -318,7 +318,7 @@ return col * mask + RingColor * glow;
 """,
         "hologram": """// Unreal Engine 4/5 Custom Material Node (HLSL) — Cheap Scanline Fresnel Hologram
 // Inputs: NormalWS (float3), CameraVectorWS (float3), ScreenPosY (float), Time (float), ScanSpeed (float), HoloColor (float3)
-float fres = pow(1.0 - saturate(abs(dot(normalize(NormalWS), normalize(CameraVectorWS)))), 2.5);
+float fres = pow(max(1e-4, 1.0 - saturate(abs(dot(normalize(NormalWS), normalize(CameraVectorWS))))), 2.5);
 float scan = 0.6 + 0.4 * sin(ScreenPosY * 0.35 - Time * ScanSpeed * 6.0);
 return HoloColor * (0.4 + 1.6 * fres) * scan;
 """,
