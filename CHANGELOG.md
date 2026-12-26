@@ -1,6 +1,7 @@
 # Changelog
 
 ## Unreleased (main)
+- **MCP schema, adapters & skill sync (`facet-mcp`, `adapters/*.json`, `skill/facetpp/SKILL.md`):** wired `engine_ver` into `facet_unreal` (default name `"FacetProject"`) and `vision` into `facet_video_sheet`, synced `facet_lift` descriptions (Unreal C++, Rust Bevy/`wgpu`, WGSL), and updated `SKILL.md` tool routing for `outline`, `disasm`, `fmt --check`, `--engine-ver`, `--vision`, and `--dry-run`/`--no-indent`.
 - **MCP JSON-RPC UTF-8 & surrogate-pair fix (`facet-mcp`):** replaced byte-as-Latin1 string decoding in `JParser::parse_str` with UTF-8 byte buffering plus UTF-16 surrogate-pair decoding (`\uD83D\uDE80`), and cleaned up temp PPM files on conversion error.
 - **Web loader & game-opt hardening (`web/facet-load.js`, `facet-game-opt`):** guarded `readLeb` against truncated WASM headers, checked `fetch` HTTP status, validated finite WebSocket cursor coordinates, fixed remount leak via `el._facetStop`, added `<facet-app>` and `globalThis.Facet` aliases, safely closed `/etc/group` in `diagnose_gamemode()`, and made `facet-game-opt` exit non-zero on `ok: false`.
 - **Legacy Gem++ installer bugs fixed (`setup.py`):** restored `GEMPP_HOME` fallback (previously duplicated `FACETPP_HOME`) and fixed `LEGACY_RUST_ALIASES` key `"gem-mcp": "facet-mcp"` (previously `"facet-mcp": "facet-mcp"`, skipping the `gem-mcp` alias).

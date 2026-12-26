@@ -582,10 +582,15 @@ fn handle_tool_call(name: &str, args: &JVal) -> (bool, String) {
             let mut argv_owned: Vec<String> = vec![sub.into()];
             match sub {
                 "scaffold" => {
-                    let name = args.get("name").and_then(|v| v.as_str()).unwrap_or("GemProject");
+                    let name = args.get("name").and_then(|v| v.as_str()).unwrap_or("FacetProject");
                     let tmp_out = default_tmp_dir("facetpp_unreal").display().to_string();
                     let out_dir = args.get("out_dir").and_then(|v| v.as_str()).unwrap_or(&tmp_out);
                     argv_owned.extend([name.into(), "-o".into(), out_dir.into(), "--ue".into(), ue.into(), "--profile".into(), profile.into()]);
+                    if let Some(ev) = args.get("engine_ver").and_then(|v| v.as_str()) {
+                        if !ev.is_empty() {
+                            argv_owned.extend(["--engine-ver".into(), ev.into()]);
+                        }
+                    }
                 }
                 "cvars" => {
                     argv_owned.extend(["--ue".into(), ue.into(), "--profile".into(), profile.into()]);
@@ -643,7 +648,12 @@ fn handle_tool_call(name: &str, args: &JVal) -> (bool, String) {
             let cols = args.get("cols").and_then(|v| v.as_i64()).unwrap_or(4).clamp(1, 8).to_string();
             let rows = args.get("rows").and_then(|v| v.as_i64()).unwrap_or(4).clamp(1, 8).to_string();
             let tile_w = args.get("tile_w").and_then(|v| v.as_i64()).unwrap_or(320).clamp(64, 1024).to_string();
-            match run_py_tool("facet_video_sheet.py", &[inp, "-o", out_dir, "--fps", &fps, "--cols", &cols, "--rows", &rows, "--tile-w", &tile_w]) {
+            let mut argv_owned: Vec<String> = vec![inp.into(), "-o".into(), out_dir.into(), "--fps".into(), fps, "--cols".into(), cols, "--rows".into(), rows, "--tile-w".into(), tile_w];
+            if args.get("vision").and_then(|v| v.as_bool()).unwrap_or(false) {
+                argv_owned.push("--vision".into());
+            }
+            let argv: Vec<&str> = argv_owned.iter().map(|s| s.as_str()).collect();
+            match run_py_tool("facet_video_sheet.py", &argv) {
                 Ok(o) => (!o.status.success(), String::from_utf8_lossy(&o.stdout).trim().to_string()),
                 Err(e) => (true, format!("{{\"ok\":false,\"err\":\"{}\"}}", json_escape(&e.to_string()))),
             }
@@ -668,10 +678,10 @@ fn tools_list_json() -> &'static str {
         "{\"name\":\"facet_shader\",\"description\":\"List or generate zero-bloat Godot 4 (.gdshader), Unity (.shader), Unreal UE4/UE5 (.usf HLSL), and WebGPU (.wgsl) shaders.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"preset\":{\"type\":\"string\"},\"engine\":{\"type\":\"string\"},\"out_dir\":{\"type\":\"string\"}}}},",
         "{\"name\":\"facet_tex_gen\",\"description\":\"List or generate 16 real tileable PBR texture sets (albedo/rough/normal/orm + 4-up sheet + seamless score).\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"preset\":{\"type\":\"string\"},\"name\":{\"type\":\"string\"},\"color\":{\"type\":\"string\"},\"size\":{\"type\":\"integer\"},\"out_dir\":{\"type\":\"string\"}}}},",
         "{\"name\":\"facet_perf_audit\",\"description\":\"Static bloat, shader, VRAM, Tick()/Update(), and physics audit for Godot 4, Unity, Unreal Engine 4, and Unreal Engine 5 projects.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"project_dir\":{\"type\":\"string\"}},\"required\":[\"project_dir\"]}},",
-        "{\"name\":\"facet_unreal\",\"description\":\"Zero-download Unreal Engine 4 & 5 helper: scaffold (.uproject/INI/C++/USF), cvars, audit, or HLSL shader snippet (no UE install required).\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"cmd\":{\"type\":\"string\",\"enum\":[\"scaffold\",\"cvars\",\"audit\",\"shader\"]},\"name\":{\"type\":\"string\"},\"ue\":{\"type\":\"string\",\"enum\":[\"4\",\"5\"]},\"profile\":{\"type\":\"string\",\"enum\":[\"zero-bloat\",\"balanced\",\"high\"]},\"project_dir\":{\"type\":\"string\"},\"preset\":{\"type\":\"string\"},\"out_dir\":{\"type\":\"string\"}}}},",
+        "{\"name\":\"facet_unreal\",\"description\":\"Zero-download Unreal Engine 4 & 5 helper: scaffold (.uproject/INI/C++/USF), cvars, audit, or HLSL shader snippet (no UE install required).\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"cmd\":{\"type\":\"string\",\"enum\":[\"scaffold\",\"cvars\",\"audit\",\"shader\"]},\"name\":{\"type\":\"string\"},\"ue\":{\"type\":\"string\",\"enum\":[\"4\",\"5\"]},\"engine_ver\":{\"type\":\"string\"},\"profile\":{\"type\":\"string\",\"enum\":[\"zero-bloat\",\"balanced\",\"high\"]},\"project_dir\":{\"type\":\"string\"},\"preset\":{\"type\":\"string\"},\"out_dir\":{\"type\":\"string\"}}}},",
         "{\"name\":\"facet_sfx_gen\",\"description\":\"Generate 48 kHz 16-bit stereo WAV procedural SFX packs (zombies, ui, souls, charging, retro, all).\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"pack\":{\"type\":\"string\"},\"out_dir\":{\"type\":\"string\"}}}},",
-        "{\"name\":\"facet_lift\",\"description\":\"Transpile JS/Three.js, Python, GDScript, C#, or Blender bpy snippets into canonical Facet++ (.gpp).\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"out_path\":{\"type\":\"string\"}},\"required\":[\"path\"]}},",
-        "{\"name\":\"facet_video_sheet\",\"description\":\"Generate 3-5 FPS timestamped contact sheets (spreadsheets) from a video or frame directory for non-native-video AI inspection. Skip only when the AI can watch video directly.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"input\":{\"type\":\"string\"},\"out_dir\":{\"type\":\"string\"},\"fps\":{\"type\":\"integer\"},\"cols\":{\"type\":\"integer\"},\"rows\":{\"type\":\"integer\"},\"tile_w\":{\"type\":\"integer\"}},\"required\":[\"input\"]}}",
+        "{\"name\":\"facet_lift\",\"description\":\"Transpile JS/Three.js, Python, GDScript, C#, Unreal C++ (.cpp/.h), Rust Bevy/wgpu, WGSL, or Blender bpy snippets into canonical Facet++ (.fpp/.gpp).\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"},\"out_path\":{\"type\":\"string\"}},\"required\":[\"path\"]}},",
+        "{\"name\":\"facet_video_sheet\",\"description\":\"Generate 3-5 FPS timestamped contact sheets (spreadsheets) from a video or frame directory for non-native-video AI inspection; set vision=true to attach facet-vision stats. Skip only when the AI can watch video directly.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"input\":{\"type\":\"string\"},\"out_dir\":{\"type\":\"string\"},\"fps\":{\"type\":\"integer\"},\"cols\":{\"type\":\"integer\"},\"rows\":{\"type\":\"integer\"},\"tile_w\":{\"type\":\"integer\"},\"vision\":{\"type\":\"boolean\"}},\"required\":[\"input\"]}}",
         "]}"
     )
 }

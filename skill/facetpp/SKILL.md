@@ -36,7 +36,7 @@ Companion CLI tools: `facet-ref`, `facet-perf-audit`, `facet-unreal`, `facet-vid
 3. **Headless Visual & Video Verification:** Always inspect generated images (`.png`/`.ppm`/`.jpg`), OBJ meshes, and `.gpp` scenes using `facet-vision` (or MCP `facet_vision_inspect`). When generating or reviewing **animations, games, cutscenes, or videos**, produce **3–5 FPS timestamped contact sheets ("spreadsheets")** via `facet-video-sheet` (`3` FPS slow scenes, `4` FPS standard, `5` FPS fast combat/pans) and inspect every sheet — **UNLESS** the AI natively supports watching videos directly without converting to images.
 4. **Reference-Driven Visuals & Real PBR:** Fetch 4–8 visual references before modeling recognizable subjects (`facet-ref fetch "<query>" --count 6`) and use tileable PBR textures (`facet-tex-gen`, 16 presets) instead of flat solid colors unless stylized shading is requested.
 5. **Clean Self-Rigging & Interactive Physics:** Strip broken pre-rigs (`facet-3dfind-prep --strip-rig`), generate clean armatures (`facet_rig_kit.py`), attach rigged arms/hands for FPS viewmodels, and wire real rigidbody/destruction physics for action games.
-6. **Cross-Engine Performance Hygiene:** Run `facet-perf-audit <project_dir>` on Godot 4 and Unity projects to remove shadow-light spam, uncompressed VRAM textures, and hot-loop allocations.
+6. **Cross-Engine Performance Hygiene:** Run `facet-perf-audit <project_dir>` on Godot 4, Unity, and Unreal Engine 4/5 projects to remove shadow-light spam, uncompressed VRAM textures, and hot-loop allocations.
 7. **Universal Bug Fixing & Power Tuning:** Use `facet-game-opt` (read-only logs, UTF-16LE-safe backup-first XML/JSON/INI editing, MangoHud CSV stats, `mem-tune`) and `facet-clock-tune` (Linux Intel/AMD AC-vs-battery tuning with thermal hysteresis and stock restore on battery/exit). Never bypass anti-cheat/DRM or touch voltages/MSRs.
 8. **Stereo Procedural Audio:** Generate 48 kHz 16-bit stereo WAV assets (`facet-sfx-gen --pack all`), never low-rate mono beeps.
 
@@ -44,9 +44,9 @@ Companion CLI tools: `facet-ref`, `facet-perf-audit`, `facet-unreal`, `facet-vid
 
 | Capability | Command | Reference |
 |---|---|---|
-| Facet++ Language & Opcodes | `facetc <check\|build\|run\|inspect\|patch\|fmt\|stats\|test\|export\|render\|doc>` | [references/opcodes_and_bridges.md](references/opcodes_and_bridges.md) |
+| Facet++ Language & Opcodes | `facetc <check\|build\|run\|inspect\|outline\|patch\|fmt [--check]\|stats\|test\|export\|render\|disasm\|doc>` | [references/opcodes_and_bridges.md](references/opcodes_and_bridges.md) |
 | Headless Vision & Topology | `facet-vision <image\|mesh\|diff\|selftest>` | [references/native_vs_gempp_vision.md](references/native_vs_gempp_vision.md) |
-| Transpilation (JS/Py/GD/C#/bpy) | `facet-lift <input> -o <out.gpp>` | [references/code_conversion_and_scripting.md](references/code_conversion_and_scripting.md) |
+| Transpilation (JS/Py/GD/C#/UE C++/Rust/WGSL/bpy) | `facet-lift <input> -o <out.fpp>` | [references/code_conversion_and_scripting.md](references/code_conversion_and_scripting.md) |
 | Universal Bug Fixing & Diagnostics | `facet-game-opt <sysinfo\|gamemode\|mem-tune\|find-configs\|thermals\|shader-cache\|launch-opts\|config\|log\|csv\|mods\|legacy\|compare\|html-report>` | [references/pc_game_optimization_and_debugging.md](references/pc_game_optimization_and_debugging.md) |
 | CPU & GPU Power Tuning (All OSes) | `facet-clock-tune <status\|audit\|profiles\|apply\|daemon\|export-rules>` | [references/cpu_igpu_clock_tuning.md](references/cpu_igpu_clock_tuning.md) |
 | Tileable PBR Textures & ORM | `facet-tex-gen --preset <p> -o <dir>` / `facet-orm-pack -o orm.png` | [references/modeling_and_materials_guide.md](references/modeling_and_materials_guide.md) |
@@ -54,12 +54,12 @@ Companion CLI tools: `facet-ref`, `facet-perf-audit`, `facet-unreal`, `facet-vid
 | Destruction & Physics Templates | `scripts/templates/breakable_prop.gd` / `BreakableProp.cs` | [references/physics_and_destruction_guide.md](references/physics_and_destruction_guide.md) |
 | Stereo SFX Packs (48 kHz) | `facet-sfx-gen --pack zombies\|ui\|souls\|charging\|retro\|all -o <dir>` | [references/audio_design_guide.md](references/audio_design_guide.md) |
 | Shaders, Atlases & Budgets | `facet-shader <list\|gen ...>` / `facet-atlas <dir> -o atlas.png` | [references/perf_and_gpu_budgets.md](references/perf_and_gpu_budgets.md) |
-| Unreal Engine 4 & 5 (No UE Install Needed) | `facet-unreal <scaffold\|cvars\|audit\|shader>` | [references/unreal_engine_guide.md](references/unreal_engine_guide.md) |
+| Unreal Engine 4 & 5 (No UE Install Needed) | `facet-unreal <scaffold [--engine-ver X.Y]\|cvars\|audit\|shader>` | [references/unreal_engine_guide.md](references/unreal_engine_guide.md) |
 | Godot 4, Unity & UE4/UE5 Perf Audit | `facet-perf-audit <project_dir>` | [references/unity_guide.md](references/unity_guide.md) |
 | Video & Multi-View Rendering | `facetc render <scene.gpp> -o out.mp4` | [references/video_and_rendering_guide.md](references/video_and_rendering_guide.md) |
-| Video / Animation Spreadsheets (3–5 FPS) | `facet-video-sheet <video_or_frames> -o <dir> --fps 3\|4\|5` | [references/video_and_rendering_guide.md](references/video_and_rendering_guide.md) |
+| Video / Animation Spreadsheets (3–5 FPS) | `facet-video-sheet <video_or_frames> -o <dir> --fps 3\|4\|5 [--vision]` | [references/video_and_rendering_guide.md](references/video_and_rendering_guide.md) |
 | Android APK & ADB Inspection | `facet-android <apk\|devices\|perf\|logcat\|install>` | [references/android_adb_apk_guide.md](references/android_adb_apk_guide.md) |
-| XML Utilities (UTF-16 safe) | `facet-xml <validate\|query\|diff\|format\|set>` | [references/pc_game_optimization_and_debugging.md](references/pc_game_optimization_and_debugging.md) |
+| XML Utilities (UTF-16 safe, entity-guarded) | `facet-xml <validate\|query\|diff\|format\|set [--dry-run] [--no-indent]>` | [references/pc_game_optimization_and_debugging.md](references/pc_game_optimization_and_debugging.md) |
 | Visual Reference Fetcher | `facet-ref <fetch\|analyze\|clean>` | [references/native_vs_gempp_vision.md](references/native_vs_gempp_vision.md) |
 | Model Tiers & Swarm Coordination | MCP `facet_design_guide` (`tier`: `local\|fast\|frontier\|swarm\|all`) | [references/ai_model_tiers_and_swarm.md](references/ai_model_tiers_and_swarm.md) |
 | Toolchain Health Audit | `facet-doctor [--deep]` | — |

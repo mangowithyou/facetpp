@@ -189,6 +189,7 @@
           "cmd": {"type": "string", "enum": ["scaffold", "cvars", "audit", "shader"]},
           "name": {"type": "string"},
           "ue": {"type": "string", "enum": ["4", "5"]},
+          "engine_ver": {"type": "string"},
           "profile": {"type": "string", "enum": ["zero-bloat", "balanced", "high"]},
           "project_dir": {"type": "string"},
           "preset": {"type": "string"},
@@ -212,7 +213,7 @@
     "type": "function",
     "function": {
       "name": "facet_lift",
-      "description": "Transpile JS/Three.js, Python, GDScript, C#, or Blender bpy snippets into canonical Facet++ (.gpp).",
+      "description": "Transpile JS/Three.js, Python, GDScript, C#, Unreal C++ (.cpp/.h), Rust Bevy/wgpu, WGSL, or Blender bpy snippets into canonical Facet++ (.fpp/.gpp).",
       "parameters": {
         "type": "object",
         "properties": {"path": {"type": "string"}, "out_path": {"type": "string"}},
@@ -224,7 +225,7 @@
     "type": "function",
     "function": {
       "name": "facet_video_sheet",
-      "description": "Generate 3-5 FPS timestamped contact sheets (spreadsheets) from a video or frame directory for non-native-video AI inspection. Skip only when the AI can watch video directly.",
+      "description": "Generate 3-5 FPS timestamped contact sheets (spreadsheets) from a video or frame directory for non-native-video AI inspection; set vision=true to attach facet-vision stats. Skip only when the AI can watch video directly.",
       "parameters": {
         "type": "object",
         "properties": {
@@ -233,7 +234,8 @@
           "fps": {"type": "integer", "minimum": 3, "maximum": 5},
           "cols": {"type": "integer"},
           "rows": {"type": "integer"},
-          "tile_w": {"type": "integer"}
+          "tile_w": {"type": "integer"},
+          "vision": {"type": "boolean"}
         },
         "required": ["input"]
       }
