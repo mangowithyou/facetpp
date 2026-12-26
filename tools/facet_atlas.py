@@ -13,12 +13,21 @@ def next_pow2(n: int) -> int:
 
 def pack_atlas(src_dir: str, out_png: str, out_json: str, pad: int = 2, max_size: int = 4096, trim: bool = False) -> dict:
     imgs = []
-    for p in sorted(Path(src_dir).glob("*.png")):
+    trimmed_count = 0
+    src_p = Path(src_dir)
+    if not src_p.is_dir():
+        return {"ok": False, "err": f"directory not found: {src_dir}"}
+    for p in sorted(src_p.iterdir()):
+        if not p.is_file() or p.suffix.lower() != ".png":
+            continue
         im = Image.open(p).convert("RGBA")
         if trim:
             bbox = im.getbbox()
-            if bbox:
+            if bbox and bbox != (0, 0, im.width, im.height):
                 im = im.crop(bbox)
+                trimmed_count += 1
+        if im.width + pad * 2 > max_size or im.height + pad * 2 > max_size:
+            return {"ok": False, "err": f"sprite '{p.name}' ({im.width}x{im.height}) exceeds max_size={max_size} with pad={pad}"}
         imgs.append((p.stem, im))
     if not imgs:
         return {"ok": False, "err": f"no PNG files found in {src_dir}"}
@@ -64,7 +73,18 @@ def pack_atlas(src_dir: str, out_png: str, out_json: str, pad: int = 2, max_size
     Path(out_png).parent.mkdir(parents=True, exist_ok=True)
     Path(out_json).parent.mkdir(parents=True, exist_ok=True)
     atlas.save(out_png, "PNG")
-    manifest = {"ok": True, "atlas": str(out_png), "width": est_w, "height": atlas_h, "count": len(frames), "frames": frames}
+    used_px = sum(im.width * im.height for _, im, _, _ in placed)
+    fill_pct = round(100.0 * used_px / max(1, est_w * atlas_h), 2)
+    manifest = {
+        "ok": True,
+        "atlas": str(out_png),
+        "width": est_w,
+        "height": atlas_h,
+        "count": len(frames),
+        "trimmed_count": trimmed_count,
+        "fill_pct": fill_pct,
+        "frames": frames,
+    }
     Path(out_json).write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
     return manifest
 

@@ -23,7 +23,7 @@ def _parse_axml_strings(data: bytes) -> list[str]:
         # Might already be plain-text XML (e.g. test fixture)
         try:
             txt = data.decode("utf-8", errors="ignore")
-            return re.findall(r'"([^"]+)"|([a-zA-Z0-9_.:-]+)', txt)[:200] if False else [txt]
+            return [txt]
         except Exception:
             return []
     off = hdr_sz
@@ -112,37 +112,43 @@ def inspect_apk(path: str) -> dict:
     v2_signed, v3_signed = _has_apk_sig_block_v2_v3(path)
     debuggable_hint = False
 
-    with zipfile.ZipFile(path, "r") as zf:
-        infos = zf.infolist()
-        for zi in infos:
-            fn = zi.filename
-            largest.append((zi.file_size, zi.compress_size, zi.compress_type, fn))
-            if fn.startswith("lib/") and "/" in fn[4:]:
-                abi = fn.split("/")[1]
-                abis.add(abi)
-                if fn.endswith(".so"):
-                    so_files.append(fn)
-                    if "libunity.so" in fn or "libil2cpp.so" in fn:
-                        engine = "unity"
-                    elif "libgodot_android.so" in fn:
-                        engine = "godot"
-                    elif "libUnreal.so" in fn or "libUE4.so" in fn:
-                        engine = "unreal"
-            if fn.endswith(".dex"):
-                dex_files.append(fn)
-            if fn.startswith("META-INF/") and (fn.endswith(".RSA") or fn.endswith(".DSA") or fn.endswith(".EC")):
-                is_signed = True
-            if zi.compress_type == 0 and zi.file_size >= 5 * 1024 * 1024 and not fn.endswith(".so"):
-                uncompressed_big.append({"file": fn, "mb": round(zi.file_size / (1024 * 1024), 2)})
-            if fn == "AndroidManifest.xml":
-                manifest_raw = zf.read(fn)
+    try:
+        with zipfile.ZipFile(path, "r") as zf:
+            infos = zf.infolist()
+            for zi in infos:
+                fn = zi.filename
+                largest.append((zi.file_size, zi.compress_size, zi.compress_type, fn))
+                if fn.startswith("lib/") and "/" in fn[4:]:
+                    abi = fn.split("/")[1]
+                    abis.add(abi)
+                    if fn.endswith(".so"):
+                        so_files.append(fn)
+                        if "libunity.so" in fn or "libil2cpp.so" in fn:
+                            engine = "unity"
+                        elif "libgodot_android.so" in fn:
+                            engine = "godot"
+                        elif "libUnreal.so" in fn or "libUE4.so" in fn:
+                            engine = "unreal"
+                if fn.endswith(".dex"):
+                    dex_files.append(fn)
+                if fn.startswith("META-INF/") and (fn.endswith(".RSA") or fn.endswith(".DSA") or fn.endswith(".EC")):
+                    is_signed = True
+                if zi.compress_type == 0 and zi.file_size >= 5 * 1024 * 1024 and not fn.endswith(".so"):
+                    uncompressed_big.append({"file": fn, "mb": round(zi.file_size / (1024 * 1024), 2)})
+                if fn == "AndroidManifest.xml":
+                    manifest_raw = zf.read(fn)
+    except (zipfile.BadZipFile, OSError) as e:
+        return {"ok": False, "err": f"invalid APK archive: {e}"}
 
     strings = _parse_axml_strings(manifest_raw) if manifest_raw else []
+    manifest_mode = "missing"
     if len(strings) == 1 and strings[0].lstrip().startswith("<"):
+        manifest_mode = "xml_text"
         m_txt = strings[0]
         perms = sorted(set(re.findall(r"android\.permission\.[A-Z0-9_]+", m_txt)))
         debuggable_hint = 'android:debuggable="true"' in m_txt
-    else:
+    elif strings:
+        manifest_mode = "axml_strings"
         perms = sorted({s for s in strings if s.startswith("android.permission.")})
         debuggable_hint = False
 
@@ -170,15 +176,19 @@ def inspect_apk(path: str) -> dict:
     # Enrich via aapt2/apksigner when installed
     aapt2_summary = None
     if shutil.which("aapt2"):
-        p = subprocess.run(["aapt2", "dump", "badging", path], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=10)
-        if p.returncode == 0:
-            aapt2_summary = p.stdout.splitlines()[:25]
+        try:
+            p = subprocess.run(["aapt2", "dump", "badging", path], text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=10)
+            if p.returncode == 0:
+                aapt2_summary = p.stdout.splitlines()[:25]
+        except (OSError, subprocess.TimeoutExpired):
+            aapt2_summary = None
 
     return {
         "ok": True,
         "apk": path,
         "size_mb": round(apk_bytes / (1024 * 1024), 2),
         "engine_guess": engine,
+        "manifest_mode": manifest_mode,
         "abis": sorted(abis),
         "dex_count": len(dex_files),
         "so_count": len(so_files),

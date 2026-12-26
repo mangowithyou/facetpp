@@ -52,13 +52,23 @@ fn emit_c11_compute(prog: &Program) -> String {
     let _ = writeln!(s, "#include <math.h>");
     let _ = writeln!(s);
 
-    let _ = writeln!(s, "static GemArena g_arenas[16] __attribute__((unused));");
-    let _ = writeln!(s, "static int64_t g_last_out __attribute__((unused)) = 0;");
-    let _ = writeln!(s, "static const char* g_strs[] __attribute__((unused)) = {{");
+    let _ = writeln!(s, "#if defined(__GNUC__) || defined(__clang__)");
+    let _ = writeln!(s, "#define FACET_UNUSED __attribute__((unused))");
+    let _ = writeln!(s, "#else");
+    let _ = writeln!(s, "#define FACET_UNUSED");
+    let _ = writeln!(s, "#endif");
+    let _ = writeln!(s, "static GemArena g_arenas[16] FACET_UNUSED;");
+    let _ = writeln!(s, "static int64_t g_last_out FACET_UNUSED = 0;");
+    let _ = writeln!(s, "static const char* g_strs[] FACET_UNUSED = {{");
     let max_sid = prog.strings.iter().map(|(id, _)| *id).max().unwrap_or(0) as usize;
     for sid in 0..=max_sid {
         let val = prog.get_string(sid as u32).unwrap_or("");
-        let esc = val.replace('\\', "\\\\").replace('"', "\\\"");
+        let esc = val
+            .replace('\\', "\\\\")
+            .replace('"', "\\\"")
+            .replace('\n', "\\n")
+            .replace('\r', "\\r")
+            .replace('\t', "\\t");
         let _ = writeln!(s, "    \"{}\",", esc);
     }
     let _ = writeln!(s, "}};");

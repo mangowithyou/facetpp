@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
-"""gem_orm_pack.py — Pack AO (R), Roughness (G), and Metallic (B) into one glTF/Godot ORM PNG.
+"""facet_orm_pack.py — Pack AO (R), Roughness (G), and Metallic (B) into one glTF/Godot ORM PNG.
 Cuts texture sampler reads and VRAM bandwidth by ~3x while preserving crisp PBR detail.
+Reports per-channel mean/stddev and flags flat roughness maps (avoid solid-color PBR textures!).
 """
 import argparse
 import json
@@ -38,9 +39,11 @@ def main():
         if ref and not os.path.exists(ref):
             raise FileNotFoundError(f"texture not found: {ref}")
         if args.size > 0:
-            sz = (args.size, args.size)
+            s_cap = max(1, min(args.size, 8192))
+            sz = (s_cap, s_cap)
         elif ref:
-            sz = Image.open(ref).size
+            with Image.open(ref) as rim:
+                sz = rim.size
         else:
             sz = (512, 512)
 
@@ -50,7 +53,21 @@ def main():
         orm = np.stack([r, g, b], axis=2)
         os.makedirs(os.path.dirname(os.path.abspath(args.out)), exist_ok=True)
         Image.fromarray(orm, mode="RGB").save(args.out, format="PNG")
-        print(json.dumps({"ok": True, "out": args.out, "size": list(sz), "invert_rough": args.invert_rough, "bytes": os.path.getsize(args.out)}))
+        rough_std = round(float(g.std() / 255.0), 4)
+        print(json.dumps({
+            "ok": True,
+            "out": args.out,
+            "size": list(sz),
+            "invert_rough": args.invert_rough,
+            "bytes": os.path.getsize(args.out),
+            "channel_means": {
+                "ao": round(float(r.mean() / 255.0), 4),
+                "rough": round(float(g.mean() / 255.0), 4),
+                "metal": round(float(b.mean() / 255.0), 4),
+            },
+            "rough_std": rough_std,
+            "flat_roughness_warning": bool(args.rough and rough_std < 0.005),
+        }))
     except Exception as e:
         print(json.dumps({"ok": False, "err": str(e)}))
         raise SystemExit(1)

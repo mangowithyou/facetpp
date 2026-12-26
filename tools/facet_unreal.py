@@ -91,7 +91,7 @@ UE_CVARS: dict[str, dict[str, dict[str, str]]] = {
 
 def _safe_mod_name(raw: str) -> str:
     clean = re.sub(r"[^A-Za-z0-9]", "", raw)
-    return clean if clean and clean[0].isalpha() else f"Gem{clean or 'Project'}"
+    return clean if clean and clean[0].isalpha() else f"Facet{clean or 'Project'}"
 
 
 def render_ini_cvars(ue: str, profile: str) -> str:
@@ -100,7 +100,7 @@ def render_ini_cvars(ue: str, profile: str) -> str:
     return "\n".join(lines) + "\n"
 
 
-def scaffold(name: str, out_dir: str, ue: str, profile: str) -> dict:
+def scaffold(name: str, out_dir: str, ue: str, profile: str, engine_ver: str | None = None) -> dict:
     mod = _safe_mod_name(name)
     out = Path(out_dir)
     (out / "Config").mkdir(parents=True, exist_ok=True)
@@ -109,7 +109,7 @@ def scaffold(name: str, out_dir: str, ue: str, profile: str) -> dict:
     (out / "Shaders").mkdir(parents=True, exist_ok=True)
     (out / "Content").mkdir(parents=True, exist_ok=True)
 
-    assoc = "5.4" if ue == "5" else "4.27"
+    assoc = engine_ver or ("5.4" if ue == "5" else "4.27")
     uproj = {
         "FileVersion": 3,
         "EngineAssociation": assoc,
@@ -232,6 +232,7 @@ def main() -> int:
     ps.add_argument("name")
     ps.add_argument("-o", "--out-dir", required=True)
     ps.add_argument("--ue", choices=["4", "5"], default="5")
+    ps.add_argument("--engine-ver", default=None, help="Override EngineAssociation (e.g. 5.3, 5.4, 5.5, 4.27)")
     ps.add_argument("--profile", choices=["zero-bloat", "balanced", "high"], default="zero-bloat")
 
     pc = sp.add_parser("cvars")
@@ -247,7 +248,7 @@ def main() -> int:
 
     a = ap.parse_args()
     if a.cmd == "scaffold":
-        print(json.dumps(scaffold(a.name, a.out_dir, a.ue, a.profile), indent=2))
+        print(json.dumps(scaffold(a.name, a.out_dir, a.ue, a.profile, engine_ver=a.engine_ver), indent=2))
         return 0
     if a.cmd == "cvars":
         print(render_ini_cvars(a.ue, a.profile))

@@ -78,12 +78,20 @@ impl ImageBuffer {
         let w: usize = next_tok(&data, &mut pos)?.parse().map_err(|_| "bad width")?;
         let h: usize = next_tok(&data, &mut pos)?.parse().map_err(|_| "bad height")?;
         let maxv: f32 = next_tok(&data, &mut pos)?.parse().map_err(|_| "bad maxval")?;
-        let mut rgba = Vec::with_capacity(w * h * 4);
+        if !maxv.is_finite() || maxv <= 0.0 {
+            return Err("Invalid PPM maxval (must be finite and > 0)".into());
+        }
+        let px_count = w.checked_mul(h).ok_or("PPM dimensions overflow")?;
+        if px_count == 0 || px_count > 16_777_216 {
+            return Err(format!("Unsupported PPM dimensions {}x{} (max 16M pixels)", w, h));
+        }
+        let rgba_len = px_count.checked_mul(4).ok_or("PPM RGBA buffer overflow")?;
+        let mut rgba = Vec::with_capacity(rgba_len);
         if magic == "P6" {
             if pos < data.len() && data[pos].is_ascii_whitespace() {
                 pos += 1;
             }
-            let need = w * h * 3;
+            let need = px_count.checked_mul(3).ok_or("PPM payload overflow")?;
             if pos + need > data.len() {
                 return Err("Truncated PPM P6 pixel payload".into());
             }
@@ -94,7 +102,7 @@ impl ImageBuffer {
                 rgba.push(1.0);
             }
         } else if magic == "P3" {
-            for _ in 0..(w * h) {
+            for _ in 0..px_count {
                 let r: f32 = next_tok(&data, &mut pos)?.parse().map_err(|_| "bad r")?;
                 let g: f32 = next_tok(&data, &mut pos)?.parse().map_err(|_| "bad g")?;
                 let b: f32 = next_tok(&data, &mut pos)?.parse().map_err(|_| "bad b")?;
@@ -652,5 +660,24 @@ pub fn detect_contacts(items: &[AabbItem]) -> ContactReport {
         clipping_pairs,
         z_fight_pairs,
         samples,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_read_ppm_rejects_bad_maxval_and_huge_dims() {
+        let dir = std::env::temp_dir();
+        let p_zero = dir.join("facet_bad_maxv.ppm");
+        let _ = fs::write(&p_zero, b"P6\n2 2\n0\n000000000000");
+        assert!(ImageBuffer::read_ppm(&p_zero).is_err());
+        let _ = fs::remove_file(&p_zero);
+
+        let p_big = dir.join("facet_huge_dims.ppm");
+        let _ = fs::write(&p_big, b"P6\n50000 50000\n255\n");
+        assert!(ImageBuffer::read_ppm(&p_big).is_err());
+        let _ = fs::remove_file(&p_big);
     }
 }
