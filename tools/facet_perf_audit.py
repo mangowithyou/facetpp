@@ -34,13 +34,21 @@ def dir_size_mb(path: str) -> float:
     return round(total / (1024 * 1024), 2)
 
 
+def _rd_text(path: str) -> str:
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            return f.read()
+    except OSError:
+        return ""
+
+
 def audit_godot(proj_dir: str, gpu_info: dict) -> dict:
     findings = []
     pg = os.path.join(proj_dir, "project.godot")
     renderer = "unknown"
     msaa = 0
     if os.path.exists(pg):
-        txt = open(pg, encoding="utf-8", errors="replace").read()
+        txt = _rd_text(pg)
         m_r = re.search(r'renderer/rendering_method="([^"]+)"', txt)
         if m_r:
             renderer = m_r.group(1)
@@ -61,6 +69,7 @@ def audit_godot(proj_dir: str, gpu_info: dict) -> dict:
             })
 
     omni_new = shadow_true = trimesh_calls = uncompressed_imports = 0
+    shadow_sources = []
     heavy_fx = []
     audio_issues = []
     proc_prints = []
@@ -72,18 +81,19 @@ def audit_godot(proj_dir: str, gpu_info: dict) -> dict:
         dirs[:] = [d for d in dirs if d != ".godot"]
         for fn in files:
             if fn.endswith(".import"):
-                iraw = open(os.path.join(root, fn), encoding="utf-8", errors="replace").read()
+                iraw = _rd_text(os.path.join(root, fn))
                 if "importer=\"texture\"" in iraw and re.search(r"compress/mode\s*=\s*0\b", iraw):
                     uncompressed_imports += 1
                 continue
             if fn.endswith(".tscn"):
                 fp = os.path.join(root, fn)
                 rel = os.path.relpath(fp, proj_dir)
-                t_raw = open(fp, encoding="utf-8", errors="replace").read()
+                t_raw = _rd_text(fp)
                 for i, line in enumerate(t_raw.splitlines(), 1):
                     s = line.strip()
                     if re.search(r"^shadow_enabled\s*=\s*true", s):
                         shadow_true += 1
+                        shadow_sources.append(f"{rel}:{i}")
                     for tok in ("ssao_enabled = true", "ssil_enabled = true", "sdfgi_enabled = true", "volumetric_fog_enabled = true", "glow_enabled = true"):
                         if tok in s:
                             heavy_fx.append(f"{rel}:{i} ({tok})")
@@ -92,7 +102,7 @@ def audit_godot(proj_dir: str, gpu_info: dict) -> dict:
                 continue
             fp = os.path.join(root, fn)
             rel = os.path.relpath(fp, proj_dir)
-            raw = open(fp, encoding="utf-8", errors="replace").read()
+            raw = _rd_text(fp)
             if re.search(r"\b(shoot|fire|bullet|raycast|ammo|muzzle|gun|weapon)\b", raw, re.I):
                 has_shooting = True
             if re.search(r"RigidBody3D|apply_impulse|apply_central_impulse", raw):
@@ -117,6 +127,7 @@ def audit_godot(proj_dir: str, gpu_info: dict) -> dict:
                     omni_new += 1
                 if re.search(r"shadow_enabled\s*=\s*true", s):
                     shadow_true += 1
+                    shadow_sources.append(f"{rel}:{i}")
                 if "create_trimesh_collision()" in s:
                     trimesh_calls += 1
                 for tok in ("ssao_enabled = true", "ssil_enabled = true", "sdfgi_enabled = true", "volumetric_fog_enabled = true", "glow_enabled = true"):
@@ -138,7 +149,7 @@ def audit_godot(proj_dir: str, gpu_info: dict) -> dict:
 
     if shadow_true >= 3:
         findings.append({
-            "sev": "CRITICAL", "area": "lighting", "file": "scripts/*.gd",
+            "sev": "CRITICAL", "area": "lighting", "file": ", ".join(shadow_sources[:4]) or "scripts/*.gd",
             "issue": f"{shadow_true} shadow_enabled=true lights detected (each OmniLight = 6 cubemap shadow passes/frame!).",
             "fix": "Keep shadows ON only for 1 key DirectionalLight3D; disable OmniLight3D shadows or bake LightmapGI.",
         })
@@ -214,7 +225,7 @@ def audit_unity(proj_dir: str, gpu_info: dict) -> dict:
 
     qs = os.path.join(proj_dir, "ProjectSettings", "QualitySettings.asset")
     if os.path.exists(qs):
-        qtxt = open(qs, encoding="utf-8", errors="replace").read()
+        qtxt = _rd_text(qs)
         m_aa = re.search(r"antiAliasing:\s*(\d+)", qtxt)
         if m_aa and int(m_aa.group(1)) >= 4 and gpu_info["integrated"]:
             findings.append({
@@ -253,7 +264,7 @@ def audit_unity(proj_dir: str, gpu_info: dict) -> dict:
             rel = os.path.relpath(fp, proj_dir)
             if fn.endswith(".cs"):
                 cs_files += 1
-                raw = open(fp, encoding="utf-8", errors="replace").read()
+                raw = _rd_text(fp)
                 if re.search(r"\b(shoot\w*|fire\w*|bullet\w*|raycast\w*|ammo|weapon\w*|gun\w*|rifle|pistol|shotgun|smg|recoil)\b", raw, re.I):
                     has_shooting = True
                 if re.search(r"\bRigidbody\b|AddForce|AddExplosionForce", raw):
@@ -297,11 +308,11 @@ def audit_unity(proj_dir: str, gpu_info: dict) -> dict:
                         if depth <= 0 and "}" in s:
                             in_upd = False
             elif fn.endswith((".unity", ".prefab")):
-                raw = open(fp, encoding="utf-8", errors="replace").read()
+                raw = _rd_text(fp)
                 shadow_lights += len(re.findall(r"m_Shadows:[\s\S]{0,80}m_Type:\s*[12]", raw))
                 mesh_colliders += len(re.findall(r"MeshCollider:[\s\S]{0,200}m_Convex:\s*0", raw))
             elif fn.endswith(".meta"):
-                mraw = open(fp, encoding="utf-8", errors="replace").read()
+                mraw = _rd_text(fp)
                 if "TextureImporter:" in mraw:
                     if re.search(r"isReadable:\s*1", mraw):
                         readable_tex += 1
@@ -373,7 +384,7 @@ def audit_unreal(proj_dir: str, uproj_file: str, gpu_info: dict) -> dict:
     findings = []
     engine_ver = "5"
     try:
-        meta = json.loads(open(uproj_file, encoding="utf-8", errors="ignore").read())
+        meta = json.loads(_rd_text(uproj_file))
         assoc = str(meta.get("EngineAssociation", "5"))
         engine_ver = "4" if assoc.startswith("4") else "5"
     except Exception:
@@ -386,7 +397,7 @@ def audit_unreal(proj_dir: str, uproj_file: str, gpu_info: dict) -> dict:
             p = os.path.join(cfg_dir, fn)
             if os.path.exists(p):
                 ini_files.append(p)
-    ini_blob = "\n".join(open(p, encoding="utf-8", errors="ignore").read() for p in ini_files)
+    ini_blob = "\n".join(_rd_text(p) for p in ini_files)
 
     ue_checks = [
         (r"r\.DynamicGlobalIlluminationMethod\s*=\s*1", "WARN", "gpu", "Lumen dynamic GI enabled (r.DynamicGlobalIlluminationMethod=1).", "Set 0 (None) or baked lightmaps on iGPU/low-end hardware."),
@@ -410,7 +421,7 @@ def audit_unreal(proj_dir: str, uproj_file: str, gpu_info: dict) -> dict:
                 if not fn.endswith((".cpp", ".h", ".hpp")):
                     continue
                 cpp_files += 1
-                raw = open(os.path.join(root, fn), encoding="utf-8", errors="ignore").read()
+                raw = _rd_text(os.path.join(root, fn))
                 if re.search(r"\b(Fire|Shoot|Bullet|LineTraceSingle|Ammo|Weapon|Muzzle)\b", raw):
                     has_shooting = True
                 if re.search(r"SetSimulatePhysics\s*\(\s*true\s*\)|AddImpulse|AddRadialImpulse", raw):
@@ -418,20 +429,25 @@ def audit_unreal(proj_dir: str, uproj_file: str, gpu_info: dict) -> dict:
                 if re.search(r"Breakable|Fracture|Debris|RadialDamage|UGeometryCollection", raw):
                     has_breakable = True
                 in_tick = False
+                tick_depth = 0
                 for line in raw.splitlines():
                     s = line.strip()
                     if s.startswith("//"):
                         continue
                     if "PrimaryActorTick.bCanEverTick = true" in s:
                         tick_enabled += 1
-                    if re.search(r"::Tick\s*\(", s):
+                    if re.search(r"::Tick\s*\(", s) and not s.endswith(";"):
                         in_tick = True
-                    elif s == "}" and in_tick:
-                        in_tick = False
-                    if in_tick and ("UE_LOG(" in s or "AddOnScreenDebugMessage" in s):
-                        tick_logs += 1
-                    if in_tick and re.search(r"\bCast<", s):
-                        tick_casts += 1
+                        tick_depth = s.count("{") - s.count("}")
+                        continue
+                    if in_tick:
+                        if "UE_LOG(" in s or "AddOnScreenDebugMessage" in s:
+                            tick_logs += 1
+                        if re.search(r"\bCast<", s):
+                            tick_casts += 1
+                        tick_depth += s.count("{") - s.count("}")
+                        if tick_depth <= 0 and "}" in s:
+                            in_tick = False
     if tick_enabled > 12:
         findings.append({"sev": "WARN", "area": "cpu", "file": "Source/**/*.cpp", "issue": f"{tick_enabled} actor(s) enable bCanEverTick = true.", "fix": "Disable Tick on static/event-driven actors or use timers/delegates."})
     if tick_logs > 0:
@@ -479,7 +495,10 @@ def main():
     if len(sys.argv) < 2:
         print("usage: facet-perf-audit <godot_unity_or_unreal_project_dir>", file=sys.stderr)
         sys.exit(2)
-    print(json.dumps(audit(sys.argv[1]), indent=2))
+    res = audit(sys.argv[1])
+    print(json.dumps(res, indent=2))
+    if not res.get("ok"):
+        sys.exit(1)
 
 
 if __name__ == "__main__":

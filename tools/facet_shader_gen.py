@@ -304,6 +304,24 @@ EXT_MAP = {"godot": ".gdshader", "unity": ".shader", "wgsl": ".wgsl", "unreal": 
 
 def _unreal_hlsl(preset: str) -> str:
     snippets = {
+        "charging_glow_ring": """// Unreal Engine 4/5 Custom Material Node (HLSL) — Animated Progress/Charging Ring
+// Inputs: UV (float2), Progress (float), Time (float), Thickness (float), RingColor (float3), TrackColor (float3)
+float2 p = UV - 0.5;
+float d = length(p);
+float mask = smoothstep(Thickness * 0.55, Thickness * 0.35, abs(d - 0.42));
+float ang = frac(atan2(p.x, -p.y) / 6.2831853 + 1.0);
+float filled = step(ang, Progress);
+float pulse = 0.85 + 0.15 * sin(Time * 3.0);
+float3 col = lerp(TrackColor, RingColor * pulse, filled);
+float glow = exp(-abs(d - 0.42) * 32.0) * filled * 0.45;
+return col * mask + RingColor * glow;
+""",
+        "hologram": """// Unreal Engine 4/5 Custom Material Node (HLSL) — Cheap Scanline Fresnel Hologram
+// Inputs: NormalWS (float3), CameraVectorWS (float3), ScreenPosY (float), Time (float), ScanSpeed (float), HoloColor (float3)
+float fres = pow(1.0 - saturate(abs(dot(normalize(NormalWS), normalize(CameraVectorWS)))), 2.5);
+float scan = 0.6 + 0.4 * sin(ScreenPosY * 0.35 - Time * ScanSpeed * 6.0);
+return HoloColor * (0.4 + 1.6 * fres) * scan;
+""",
         "outline_toon": """// Unreal Engine 4/5 Custom Material Node (HLSL) — Quantized Toon Shading
 // Inputs: BaseColor (float3), NormalWS (float3), LightDirWS (float3), Bands (float)
 float ndl = saturate(dot(normalize(NormalWS), normalize(LightDirWS)));

@@ -14,7 +14,9 @@ SR = 48000
 
 
 def biquad_filter(x: np.ndarray, mode: str, freq: float, q: float = 0.8) -> np.ndarray:
-    """Direct Form I biquad filter (lowpass / highpass / bandpass)."""
+    """Direct Form I biquad filter (lowpass / highpass / bandpass); uses scipy.signal.lfilter if installed."""
+    if len(x) == 0:
+        return x.astype(np.float32)
     w0 = 2.0 * np.pi * max(20.0, min(freq, SR * 0.45)) / SR
     alpha = np.sin(w0) / (2.0 * max(0.1, q))
     cw = np.cos(w0)
@@ -26,6 +28,11 @@ def biquad_filter(x: np.ndarray, mode: str, freq: float, q: float = 0.8) -> np.n
         b0, b1, b2 = alpha, 0.0, -alpha
     a0, a1, a2 = 1 + alpha, -2 * cw, 1 - alpha
     b0, b1, b2, a1, a2 = b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0
+    try:
+        from scipy.signal import lfilter
+        return lfilter([b0, b1, b2], [1.0, a1, a2], x.astype(np.float64)).astype(np.float32)
+    except Exception:
+        pass
     y = np.zeros_like(x, dtype=np.float64)
     x1 = x2 = y1 = y2 = 0.0
     for i, x0 in enumerate(x):
@@ -56,9 +63,12 @@ def add_room_reverb(mono: np.ndarray, mix: float = 0.22, decay: float = 0.42) ->
 
 
 def write_wav_stereo(path: str, stereo: np.ndarray, target_db: float = -1.0) -> None:
-    peak = float(np.max(np.abs(stereo))) or 1.0
+    if stereo.size == 0:
+        stereo = np.zeros((1, 2), dtype=np.float32)
+    clean = np.nan_to_num(stereo, nan=0.0, posinf=0.0, neginf=0.0)
+    peak = float(np.max(np.abs(clean))) or 1.0
     gain = (10.0 ** (target_db / 20.0)) / peak
-    pcm = np.clip(stereo * gain, -1.0, 1.0)
+    pcm = np.clip(clean * gain, -1.0, 1.0)
     pcm16 = (pcm * 32767.0).astype(np.int16)
     with wave.open(path, "wb") as wf:
         wf.setnchannels(2)

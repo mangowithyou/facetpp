@@ -80,16 +80,20 @@ impl EcsSoA {
         }
     }
 
-    pub fn spawn(&mut self, kind: u32) -> u32 {
+    pub fn try_spawn(&mut self, kind: u32) -> Option<u32> {
         for i in 0..self.cap {
             if !self.alive[i] {
                 self.alive[i] = true;
                 self.kind[i] = kind;
                 self.dirty_delta += 1;
-                return i as u32;
+                return Some(i as u32);
             }
         }
-        0
+        None
+    }
+
+    pub fn spawn(&mut self, kind: u32) -> u32 {
+        self.try_spawn(kind).unwrap_or(0)
     }
 
     pub fn active_count(&self) -> usize {
@@ -100,10 +104,10 @@ impl EcsSoA {
         let mut rng = seed ^ (mode.wrapping_mul(0x9E37_79B9));
         let count = n.min(self.cap);
         for _ in 0..count {
-            let idx = self.spawn(mode) as usize;
-            if idx >= self.cap {
+            let Some(idx_u) = self.try_spawn(mode) else {
                 break;
-            }
+            };
+            let idx = idx_u as usize;
             let r0 = (xorshift32(&mut rng) % 1000) as f32 / 1000.0;
             let r1 = (xorshift32(&mut rng) % 1000) as f32 / 1000.0;
             let r2 = (xorshift32(&mut rng) % 1000) as f32 / 1000.0;
@@ -1050,4 +1054,22 @@ fn render_frame(
         }
     }
     fb
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_fill_procedural_does_not_overwrite_full_table() {
+        let mut tbl = EcsSoA::new(0, 4);
+        tbl.fill_procedural(4, 42, 0);
+        let p0 = tbl.pos[0];
+        let k0 = tbl.kind[0];
+        assert!(tbl.try_spawn(2).is_none());
+        tbl.fill_procedural(4, 99, 2);
+        assert_eq!(tbl.pos[0], p0);
+        assert_eq!(tbl.kind[0], k0);
+        assert_eq!(tbl.active_count(), 4);
+    }
 }

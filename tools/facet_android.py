@@ -284,9 +284,14 @@ def main():
         res = cmd_logcat(a.serial, a.lines, a.filter)
     else:
         info = inspect_apk(a.file)
-        rc, out = _adb(["install", "-r", a.file], a.serial, timeout=60)
-        res = {"ok": rc == 0, "apk_abis": info.get("abis", []), "adb_out": out}
+        if not info.get("ok"):
+            res = info
+        else:
+            rc, out = _adb(["install", "-r", a.file], a.serial, timeout=60)
+            res = {"ok": rc == 0, "apk_abis": info.get("abis", []), "adb_out": out}
     print(json.dumps(res, indent=2))
+    if not res.get("ok"):
+        sys.exit(1)
 
 
 if __name__ == "__main__":
