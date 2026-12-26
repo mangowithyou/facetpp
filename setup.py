@@ -530,8 +530,8 @@ def _compact_skill_block() -> str:
     return (
         f"{MARKER_START}\n"
         "## Facet++ Language & Engineering Skill\n"
-        f"- Core binaries (`{GEM_BIN}`): `facetc`, `facet-vision`, `facet-lift`, `facet-ipc`, `gem-mcp`.\n"
-        f"- Companion CLI tools: `facet-game-opt`, `facet-clock-tune`, `facet-unreal`, `facet-video-sheet`, `facet-tex-gen`, `facet-orm-pack`, `facet-shader`, `facet-atlas`, `facet-sfx-gen`, `facet-perf-audit`, `facet-ref`, `facet-3dfind-prep`, `facet-xml`, `facet-android`, `gem-doctor`.\n"
+        f"- Core binaries (`{GEM_BIN}`): `facetc`, `facet-vision`, `facet-lift`, `facet-ipc`, `facet-mcp`.\n"
+        f"- Companion CLI tools: `facet-game-opt`, `facet-clock-tune`, `facet-unreal`, `facet-video-sheet`, `facet-tex-gen`, `facet-orm-pack`, `facet-shader`, `facet-atlas`, `facet-sfx-gen`, `facet-perf-audit`, `facet-ref`, `facet-3dfind-prep`, `facet-xml`, `facet-android`, `facet-doctor`.\n"
         f"- Full skill instructions: `{skill_path}` | Spec: `{spec_path}`.\n"
         "- Discipline: no cutting corners — guessing is cutting corners. Verify with real tool output before claiming success or impossibility. Never silently substitute a simplified clone when asked to port/rework an existing project (verify whether a faithful port is possible; if not, say clearly that you can't and why).\n"
         "- Model tiers & swarm: scale step size to capability (local/small LLM = tiny edits + `facetc patch` + generators; fast = strict verify checkpoints; frontier = architecture/3D under hard gates). In swarms, keep disjoint file ownership, isolated branches/worktrees, single-writer manifests/lockfiles, and worker-scoped temp dirs (`skill/facetpp/references/ai_model_tiers_and_swarm.md`).\n"

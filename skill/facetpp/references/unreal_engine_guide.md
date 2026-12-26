@@ -3,7 +3,7 @@
 Facet++ supports **UE4 (`4.27`)** and **UE5 (`5.x`)** purely via file generation, config tuning, `.usf`/HLSL shaders, and static auditing — **Unreal Engine does not need to be installed** to author, audit, or scaffold projects.
 
 ## Commands
-- `facet-unreal scaffold MyGame -o ./MyGame --ue 5 --profile zero-bloat` (or `--ue 4`)
+- `facet-unreal scaffold MyGame -o ./MyGame --ue 5 --engine-ver 5.4 --profile zero-bloat` (or `--ue 4 --engine-ver 4.27`)
 - `facet-unreal cvars --ue 5 --profile zero-bloat|balanced|high`
 - `facet-unreal audit <project_dir>` (also supported via `facet-perf-audit <project_dir>`)
 - `facet-unreal shader outline_toon -o ./Shaders` (or `facet-shader gen <preset> --engine unreal -o <dir>`)

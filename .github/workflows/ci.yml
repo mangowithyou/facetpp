@@ -37,12 +37,16 @@ jobs:
           BIN="./target/release"
           "$BIN/facetc" doc --json > /dev/null
           "$BIN/facetc" test examples
+          "$BIN/facetc" outline examples/openworld_slice.gpp | grep -q '"unused_shaders"'
+          "$BIN/facetc" fmt examples/charging_clock.gpp --check
           "$BIN/facet-vision" selftest
           "$BIN/facet-ipc" tcp-loopback --frames 16
-          printf '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}\n' | "$BIN/facet-mcp" | grep -q '"facet_video_sheet"'
+          printf '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}\n' | "$BIN/facet-mcp" | grep -q '"vision"'
+          printf '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}\n' | "$BIN/facet-mcp" | grep -q '"engine_ver"'
           printf '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"gem_design_guide","arguments":{"tier":"swarm"}}}\n' | "$BIN/facet-mcp" | grep -q 'SWARM PROTOCOL'
           python setup.py --detect > /dev/null
           python setup.py --list-apps > /dev/null
           sh -n install.sh
-      - name: Validate JSON adapters
-        run: python -c "import json; oa=json.load(open('adapters/openai_tools.json')); aa=json.load(open('adapters/anthropic_tools.json')); assert len(oa)==17 and len(aa)==17"
+          if command -v node >/dev/null 2>&1; then node --check web/facet-load.js; fi
+      - name: Validate JSON adapters & CLI error handling
+        run: python -c "import json,subprocess,sys,tempfile,os; oa=json.load(open('adapters/openai_tools.json')); aa=json.load(open('adapters/anthropic_tools.json')); assert len(oa)==17 and len(aa)==17; d=tempfile.mkdtemp(); bp=os.path.join(d,'bad.apk'); open(bp,'wb').write(b'bad'); assert subprocess.call([sys.executable,'tools/facet_android.py','apk',bp],stdout=subprocess.DEVNULL)!=0; assert subprocess.call([sys.executable,'tools/facet_perf_audit.py',os.path.join(d,'missing')],stdout=subprocess.DEVNULL)!=0"

@@ -7,8 +7,8 @@ Whenever generating or reviewing **animations, gameplay clips, cutscenes, or vid
 - **If the AI model supports native video input directly** (can watch `.mp4`/`.webm` without converting frames to pictures), pass the video directly.
 - **Otherwise** (all image-only / frame-based vision models), build **3–5 FPS timestamped contact sheets** and inspect every sheet sequentially:
   ```sh
-  facet-video-sheet preview.mp4 -o sheets --fps 4        # 3=slow/calm, 4=standard, 5=fast action/shooting
-  facet-video-sheet frames_dir/ -o sheets --fps 5 --src-fps 24 --cols 4 --rows 4
+  facet-video-sheet preview.mp4 -o sheets --fps 4 --vision    # 3=slow/calm, 4=standard, 5=fast action; adds facet-vision stats
+  facet-video-sheet frames_dir/ -o sheets --fps 5 --src-fps 24 --cols 4 --rows 4 --vision
   ```
   Inspect sheets for teleporting, clipping, animation pops, T-poses, frozen frames, broken timing, and HUD flicker. Do **not** rely on 1–2 isolated stills for motion checks.
 
