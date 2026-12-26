@@ -119,7 +119,7 @@ def audit_godot(proj_dir: str, gpu_info: dict) -> dict:
                 if s.startswith("func _process(") or s.startswith("func _physics_process("):
                     in_proc = True
                     proc_name = s.split("(")[0].replace("func ", "")
-                elif s.startswith("func "):
+                elif s.startswith("func ") or s.startswith("static func "):
                     in_proc = False
                 if in_proc and re.search(r"\bprint\s*\(", s):
                     proc_prints.append(f"{rel}:{i}")
@@ -478,7 +478,10 @@ def audit_unreal(proj_dir: str, uproj_file: str, gpu_info: dict) -> dict:
 def audit(proj_dir: str) -> dict:
     proj_dir = os.path.abspath(proj_dir)
     gpu_info = detect_gpu()
-    uprojs = [fn for fn in os.listdir(proj_dir) if fn.endswith(".uproject")] if os.path.isdir(proj_dir) else []
+    try:
+        uprojs = [fn for fn in os.listdir(proj_dir) if fn.endswith(".uproject")] if os.path.isdir(proj_dir) else []
+    except OSError as e:
+        return {"ok": False, "err": f"cannot read project directory '{proj_dir}': {e}"}
     if uprojs:
         return audit_unreal(proj_dir, os.path.join(proj_dir, uprojs[0]), gpu_info)
     if os.path.exists(os.path.join(proj_dir, "project.godot")):

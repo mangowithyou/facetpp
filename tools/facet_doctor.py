@@ -82,7 +82,8 @@ def main() -> int:
             py_mods[m] = False
 
     installed_skills = {k: p.exists() for k, p in SKILL_CHECK_PATHS.items()}
-    in_path = str(GEM_BIN).lower() in [x.lower() for x in os.environ.get("PATH", "").split(os.pathsep)]
+    norm_bin = os.path.normpath(str(GEM_BIN)).lower()
+    in_path = any(os.path.normpath(os.path.expanduser(x)).lower() == norm_bin for x in os.environ.get("PATH", "").split(os.pathsep) if x)
 
     deep_checks = {}
     if args.deep:
@@ -92,6 +93,8 @@ def main() -> int:
             "facetc_doc": [str(facetc), "doc", "--json"],
             "facet_vision_selftest": [str(gvis), "selftest"],
             "facet_unreal_cvars": [str(_bin_path("facet-unreal", False)), "cvars", "--ue", "5"],
+            "facet_game_opt_sysinfo": [str(_bin_path("facet-game-opt", False)), "sysinfo"],
+            "facet_clock_tune_profiles": [str(_bin_path("facet-clock-tune", False)), "profiles"],
         }
         for name, cmd in checks.items():
             try:

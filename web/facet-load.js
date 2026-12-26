@@ -1,5 +1,5 @@
 /* facet-load.js — Facet++ v0.1 zero-dependency optional web loader (<=15KB gz)
- * Supports <gem-app src="app.gwasm" ws="ws://127.0.0.1:8787"></gem-app> and Gem.mount(el, src, opts).
+ * Supports <facet-app src="app.gwasm" ws="ws://127.0.0.1:8787"></facet-app> (legacy <gem-app>) and Facet.mount/Gem.mount.
  * Probes WebGPU -> WebGL2 -> Canvas2D automatically so scenes render in any browser.
  */
 (function (root) {
@@ -28,9 +28,11 @@
         const id = u8[p.i++];
         const len = readLeb(u8, p);
         const end = p.i + len;
+        if (end > u8.length) throw new Error("Truncated WASM section");
         if (id === 0) {
           const np = { i: p.i };
           const nlen = readLeb(u8, np);
+          if (np.i + nlen > end) throw new Error("Truncated WASM section name");
           const name = td.decode(u8.subarray(np.i, np.i + nlen));
           if (name === "gempp.gemb") {
             return { gemb: u8.subarray(np.i + nlen, end), wasm: buf };
@@ -44,6 +46,7 @@
   }
 
   function decodeGemb(u8) {
+    if (u8.byteLength < 24) throw new Error("Truncated GEMB header");
     const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
     const td = new TextDecoder();
     let o = 0;
@@ -58,7 +61,12 @@
     const nTbl = dv.getUint16(o, true); o += 2;
     const nFn = dv.getUint16(o, true); o += 2;
     o += 4; // bodyLen
-    const rStr = () => { const l = dv.getUint16(o, true); o += 2; const s = td.decode(u8.subarray(o, o + l)); o += l; return s; };
+    const rStr = () => {
+      if (o + 2 > u8.length) throw new Error("Truncated GEMB string length");
+      const l = dv.getUint16(o, true); o += 2;
+      if (o + l > u8.length) throw new Error("Truncated GEMB string body");
+      const s = td.decode(u8.subarray(o, o + l)); o += l; return s;
+    };
     const module = rStr();
     const hz = dv.getUint32(o, true); o += 4;
     const hasGpu = u8[o++];
@@ -151,7 +159,8 @@
     const list = meta.spawns.length ? meta.spawns : [{ count: 24, seed: 42, mode: 0 }, { count: 16, seed: 7, mode: 2 }];
     for (const sp of list) {
       const rand = rng((sp.seed ^ (sp.mode * 2654435761)) >>> 0);
-      for (let i = 0; i < sp.count; i++) {
+      const cnt = Math.max(0, Math.min(2000, Number(sp.count) || 0));
+      for (let i = 0; i < cnt; i++) {
         const r0 = rand(), r1 = rand(), r2 = rand();
         if (sp.mode === 0) {
           const lane = i % 6, slot = Math.floor(i / 6);

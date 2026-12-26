@@ -32,7 +32,13 @@ def _parse_axml_strings(data: bytes) -> list[str]:
         if ctype == 0x0001 and off + 28 <= len(data):  # RES_STRING_POOL_TYPE
             str_cnt, _sty_cnt, flags, str_start, _sty_start = struct.unpack_from("<IIIII", data, off + 8)
             is_utf8 = (flags & (1 << 8)) != 0
-            offsets = struct.unpack_from(f"<{str_cnt}I", data, off + chdr)
+            chunk_end = min(len(data), off + csz)
+            if str_cnt > 262144 or off + chdr + str_cnt * 4 > chunk_end:
+                return []
+            try:
+                offsets = struct.unpack_from(f"<{str_cnt}I", data, off + chdr)
+            except struct.error:
+                return []
             pool_base = off + str_start
             out = []
             for so in offsets:
@@ -97,8 +103,8 @@ def _has_apk_sig_block_v2_v3(apk_path: str) -> tuple[bool, bool]:
 
 
 def inspect_apk(path: str) -> dict:
-    if not os.path.exists(path):
-        return {"ok": False, "err": f"APK not found: {path}"}
+    if not os.path.isfile(path):
+        return {"ok": False, "err": f"APK file not found: {path}"}
     apk_bytes = os.path.getsize(path)
     abis = set()
     dex_files = []
@@ -252,6 +258,7 @@ def cmd_logcat(serial: str | None, lines: int, flt: str) -> dict:
     dv = cmd_devices()
     if dv["device_count"] == 0:
         return {"ok": False, "err": "no_device_connected", "devices": dv}
+    lines = max(1, min(5000, int(lines)))
     rc, out = _adb(["logcat", "-d", "-t", str(lines)], serial, timeout=15)
     pats = {
         "crash": r"FATAL EXCEPTION|SIGSEGV|ANR in|tombstone|Force finishing",

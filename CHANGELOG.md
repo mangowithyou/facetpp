@@ -1,6 +1,11 @@
 # Changelog
 
 ## Unreleased (main)
+- **Web loader, Android AXML, doctor & perf-audit hardening:**
+  - `web/facet-load.js`: added WASM custom-section/name bounds checks, `.gemb` header & `rStr()` truncation guards, and spawn-count clamping (`<= 2000`) to prevent tab hangs on malformed binaries.
+  - `facet-android`: bounded binary AXML string-pool `str_cnt` and chunk offsets (prevents uncaught `struct.error` on corrupt APKs), required `os.path.isfile(path)`, and clamped `logcat --lines` to `[1, 5000]`.
+  - `facet-doctor`: normalized `PATH` entries (handles trailing slashes / `~`) and expanded `--deep` smoke checks from 3 → 5 (added `facet_game_opt_sysinfo` & `facet_clock_tune_profiles`).
+  - `facet-perf-audit`: recognized `static func ` boundaries in GDScript scanning and handled unreadable project directories cleanly with JSON error.
 - **3D prep, atlas, texture, ORM, ref & XML hardening:**
   - `facet-3dfind-prep`: sanitized `--name` against path traversal, scaled/grounded **root ancestor** nodes (fixes Sketchfab glTF models parented under `EMPTY` objects!), guarded empty mesh list after stripping `Icosphere` helpers, closed `Image.open` handles via `with`, caught missing/corrupt inputs cleanly, and cleaned up leftover `gem_rig_kit.py`/`GemLOD` strings.
   - `facet-atlas`: clamped `pad >= 0` & `max_size >= 16`, caught corrupt PNGs with JSON error + exit `1`, closed handles via `with`, and disambiguated duplicate case-variant stems (`icon.png`/`icon.PNG`).
