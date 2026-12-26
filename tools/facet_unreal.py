@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -224,6 +225,17 @@ void ABreakableProp::Shatter(const FVector& HitPoint)
     }
 
 
+def _find_companion(script_name: str, bin_name: str) -> list[str] | None:
+    here = Path(__file__).resolve().parent
+    for cand in (here / script_name, here.parent / "tools" / script_name):
+        if cand.is_file():
+            return [sys.executable, str(cand)]
+    found = shutil.which(bin_name)
+    if found:
+        return [found]
+    return None
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(prog="facet-unreal", description="Zero-Download UE4 & UE5 Scaffolder, CVars & Audit Tool")
     sp = ap.add_subparsers(dest="cmd", required=True)
@@ -259,11 +271,17 @@ def main() -> int:
         print(render_ini_cvars(a.ue, a.profile))
         return 0
     if a.cmd == "audit":
-        auditor = Path(__file__).resolve().parent / "facet_perf_audit.py"
-        return subprocess.call([sys.executable, str(auditor), a.project_dir])
+        cmd = _find_companion("facet_perf_audit.py", "facet-perf-audit")
+        if not cmd:
+            print(json.dumps({"ok": False, "err": "facet_perf_audit.py / facet-perf-audit not found"}, indent=2))
+            return 1
+        return subprocess.call(cmd + [a.project_dir])
     if a.cmd == "shader":
-        sgen = Path(__file__).resolve().parent / "facet_shader_gen.py"
-        return subprocess.call([sys.executable, str(sgen), "gen", a.preset, "--engine", "unreal", "-o", a.out_dir])
+        cmd = _find_companion("facet_shader_gen.py", "facet-shader")
+        if not cmd:
+            print(json.dumps({"ok": False, "err": "facet_shader_gen.py / facet-shader not found"}, indent=2))
+            return 1
+        return subprocess.call(cmd + ["gen", a.preset, "--engine", "unreal", "-o", a.out_dir])
     return 0
 
 

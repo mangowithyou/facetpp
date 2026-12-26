@@ -1,6 +1,9 @@
 # Changelog
 
 ## Unreleased (main)
+- **Standalone `unreal` companion lookup & CI regression gates (`facet_unreal.py`, `ci.yml`):**
+  - `facet_unreal.py`: added `_find_companion()` fallback (`here/` → `../tools/` → `PATH`) so `audit` and `shader` subcommands work even when `facet-unreal` is installed as a standalone copy inside `bin/`, returning clean JSON error + exit `1` if missing.
+  - `.github/workflows/ci.yml`: added cross-OS regression gates for `facet-video-sheet` JSON errors, `facet-game-opt` `<!ENTITY` rejection & RDR2 auto-detect narrowing, and `web/facet-load.js` LEB128/truncation bounds.
 - **Rig cleanup scoping, XML entity guard in `facet-game-opt`, and `facet-doctor` coverage (`facet_rig_kit.py`, `facet_game_opt.py`, `facet_doctor.py`):**
   - `facet_rig_kit.py`: scoped `strip_existing_rigs(objs, remove_all=False)` to delete only armatures referenced by `objs` (avoids wiping unrelated rigged characters already in the scene).
   - `facet_game_opt.py`: rejected XML files containing `<!ENTITY` declarations in both `analyze_config()` and `scan_mods()` (entity-expansion protection), and handled `(OSError, ValueError, SyntaxError)` for corrupt images in `compare_screenshots()`.

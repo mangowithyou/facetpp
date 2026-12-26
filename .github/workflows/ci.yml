@@ -60,4 +60,38 @@ jobs:
               ;;
           esac
       - name: Validate JSON adapters & CLI error handling
-        run: python -c "import json,subprocess,sys,tempfile,os; oa=json.load(open('adapters/openai_tools.json')); aa=json.load(open('adapters/anthropic_tools.json')); assert len(oa)==17 and len(aa)==17; subprocess.check_call([sys.executable,'tools/facet_game_opt.py','sysinfo'],stdout=subprocess.DEVNULL); subprocess.check_call([sys.executable,'tools/facet_clock_tune.py','profiles'],stdout=subprocess.DEVNULL); d=tempfile.mkdtemp(); bp=os.path.join(d,'bad.apk'); open(bp,'wb').write(b'bad'); assert subprocess.call([sys.executable,'tools/facet_android.py','apk',bp],stdout=subprocess.DEVNULL)!=0; assert subprocess.call([sys.executable,'tools/facet_perf_audit.py',os.path.join(d,'missing')],stdout=subprocess.DEVNULL)!=0"
+        shell: bash
+        run: |
+          python - <<'PY'
+          import json, os, shutil, subprocess, sys, tempfile
+          oa = json.load(open("adapters/openai_tools.json"))
+          aa = json.load(open("adapters/anthropic_tools.json"))
+          assert len(oa) == 17 and len(aa) == 17
+          subprocess.check_call([sys.executable, "tools/facet_game_opt.py", "sysinfo"], stdout=subprocess.DEVNULL)
+          subprocess.check_call([sys.executable, "tools/facet_clock_tune.py", "profiles"], stdout=subprocess.DEVNULL)
+          d = tempfile.mkdtemp()
+          try:
+              bp = os.path.join(d, "bad.apk")
+              open(bp, "wb").write(b"bad")
+              assert subprocess.call([sys.executable, "tools/facet_android.py", "apk", bp], stdout=subprocess.DEVNULL) != 0
+              assert subprocess.call([sys.executable, "tools/facet_perf_audit.py", os.path.join(d, "missing")], stdout=subprocess.DEVNULL) != 0
+              vp = subprocess.run([sys.executable, "tools/facet_video_sheet.py", os.path.join(d, "missing.mp4"), "-o", os.path.join(d, "vs")], text=True, capture_output=True)
+              assert vp.returncode == 1 and json.loads(vp.stdout)["ok"] is False
+              xb = os.path.join(d, "b.xml")
+              open(xb, "w").write('<!DOCTYPE x [<!ENTITY a "1">]><r>&a;</r>')
+              xp = subprocess.run([sys.executable, "tools/facet_game_opt.py", "config", xb], text=True, capture_output=True)
+              xd = json.loads(xp.stdout)
+              assert xd["ok"] is False and "ENTITY" in xd["err"]
+              gx = os.path.join(d, "g.xml")
+              open(gx, "w").write('<s><storage value="1"/></s>')
+              gp = subprocess.run([sys.executable, "tools/facet_game_opt.py", "config", gx], text=True, capture_output=True)
+              assert json.loads(gp.stdout)["game"] == "xml_generic"
+          finally:
+              shutil.rmtree(d)
+          PY
+      - name: Verify web loader binary bounds (when Node is present)
+        shell: bash
+        run: |
+          if command -v node >/dev/null 2>&1; then
+            node -e 'const m=require("./web/facet-load.js"); let ok1=false,ok2=false; try{m.extractGemb(new Uint8Array([0,97,115,109,1,0,0,0,0,128,128,128,128,16]).buffer);}catch(e){ok1=/LEB128 overflow/.test(e.message);} try{m.decodeGemb(new Uint8Array([71,69,77,66,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1,0,109]));}catch(e){ok2=/Truncated GEMB hz/.test(e.message);} if(!ok1||!ok2) process.exit(1); console.log("WEB_LOADER_BOUNDS_OK");'
+          fi
