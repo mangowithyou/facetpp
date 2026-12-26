@@ -119,7 +119,10 @@ def _build_sheets_ffmpeg(frames: list[tuple[Path, float]], out_dir: Path, cols: 
         list_p = Path(td) / "frames.txt"
         lines = []
         for fp, _ts in frames:
-            esc = str(fp.resolve()).replace("'", "'\\''")
+            raw_fp = str(fp.resolve())
+            if "\n" in raw_fp or "\r" in raw_fp:
+                raise ValueError(f"Unsupported newline in frame path: {raw_fp!r}")
+            esc = raw_fp.replace("'", "'\\''")
             lines.append(f"file '{esc}'\n")
         list_p.write_text("".join(lines), encoding="utf-8")
         out_pat = str(out_dir / "sheet_%03d.png")
@@ -244,12 +247,21 @@ def main() -> int:
     args = ap.parse_args()
 
     if not math.isfinite(args.fps) or args.fps <= 0:
-        print(json.dumps({"ok": False, "err": f"invalid --fps value: {args.fps}"}), indent=2)
+        print(json.dumps({"ok": False, "err": f"invalid --fps value: {args.fps}"}, indent=2))
+        return 1
+    if not math.isfinite(args.src_fps) or args.src_fps <= 0:
+        print(json.dumps({"ok": False, "err": f"invalid --src-fps value: {args.src_fps}"}, indent=2))
+        return 1
+    if not math.isfinite(args.start) or args.start < 0:
+        print(json.dumps({"ok": False, "err": f"invalid --start value: {args.start}"}, indent=2))
+        return 1
+    if args.duration is not None and (not math.isfinite(args.duration) or args.duration <= 0):
+        print(json.dumps({"ok": False, "err": f"invalid --duration value: {args.duration}"}, indent=2))
         return 1
     fps = args.fps if args.allow_any_fps else max(3.0, min(5.0, args.fps))
     src_p = Path(args.input)
     if not src_p.exists():
-        print(json.dumps({"ok": False, "err": f"input not found: {args.input}"}), indent=2)
+        print(json.dumps({"ok": False, "err": f"input not found: {args.input}"}, indent=2))
         return 1
 
     out_dir = Path(args.out_dir)

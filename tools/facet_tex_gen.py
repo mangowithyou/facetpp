@@ -6,6 +6,7 @@ Outputs: <out_dir>/<name>_{albedo,rough,normal,orm}.png (pure numpy + PIL, zero 
 """
 import argparse
 import json
+import math
 import os
 import re
 import numpy as np
@@ -112,7 +113,10 @@ def generate_pbr_textures(
     size = max(16, min(int(size), 4096))
     name = re.sub(r"[^A-Za-z0-9_.-]+", "_", os.path.basename(name)).strip("._") or "tex"
     base = _hex_to_rgb01(base_hex or def_hex)
-    metal_val = max(0.0, min(1.0, float(def_metal if metallic_override is None else metallic_override)))
+    raw_metal = float(def_metal if metallic_override is None else metallic_override)
+    if not math.isfinite(raw_metal):
+        raise ValueError(f"metallic value must be finite, got {metallic_override}")
+    metal_val = max(0.0, min(1.0, raw_metal))
     rng = np.random.default_rng(seed)
 
     yy, xx = np.mgrid[0:size, 0:size].astype(np.float32) / float(size)
@@ -375,20 +379,24 @@ def main():
     ap.add_argument("-o", "--out-dir", default=".")
     a = ap.parse_args()
     if a.batch_all:
-        names = sorted(PRESET_DEFAULTS)
-        rows = {}
-        tile = 256
-        gal = Image.new("RGB", (tile * 4, tile * 4))
-        for idx, pname in enumerate(names):
-            res = generate_pbr_textures(os.path.join(a.out_dir, pname), pname, pname, None, a.size, a.seed + idx)
-            rows[pname] = res["seamless_err"]
-            with Image.open(res["paths"]["albedo"]) as raw_im:
-                im = raw_im.resize((tile, tile), Image.Resampling.BILINEAR)
-                gal.paste(im, ((idx % 4) * tile, (idx // 4) * tile))
-        gal_p = os.path.join(a.out_dir, "all_presets_gallery.png")
-        gal.save(gal_p)
-        print(json.dumps({"ok": True, "count": len(names), "gallery": gal_p, "seamless_err": rows}, indent=2))
-        return
+        try:
+            names = sorted(PRESET_DEFAULTS)
+            rows = {}
+            tile = 256
+            gal = Image.new("RGB", (tile * 4, tile * 4))
+            for idx, pname in enumerate(names):
+                res = generate_pbr_textures(os.path.join(a.out_dir, pname), pname, pname, None, a.size, a.seed + idx)
+                rows[pname] = res["seamless_err"]
+                with Image.open(res["paths"]["albedo"]) as raw_im:
+                    im = raw_im.resize((tile, tile), Image.Resampling.BILINEAR)
+                    gal.paste(im, ((idx % 4) * tile, (idx // 4) * tile))
+            gal_p = os.path.join(a.out_dir, "all_presets_gallery.png")
+            gal.save(gal_p)
+            print(json.dumps({"ok": True, "count": len(names), "gallery": gal_p, "seamless_err": rows}, indent=2))
+            return
+        except (OSError, ValueError) as e:
+            print(json.dumps({"ok": False, "err": str(e)}, indent=2))
+            raise SystemExit(1)
     if a.list or not a.preset:
         print(json.dumps({"presets": sorted(PRESET_DEFAULTS), "count": len(PRESET_DEFAULTS)}, indent=2))
         return

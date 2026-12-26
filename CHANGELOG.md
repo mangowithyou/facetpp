@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased (main)
+- **Video-sheet JSON error fix, tex-gen & XML safety (`facet_video_sheet.py`, `facet_tex_gen.py`, `facet_xml.py`):**
+  - `facet_video_sheet.py`: fixed `TypeError: print() got an unexpected keyword argument 'indent'` across all validation/missing-input error paths (`indent=2` moved inside `json.dumps()`), validated finite/positive `--src-fps`, `--start >= 0`, and `--duration > 0`, and rejected newline chars in ffmpeg concat paths.
+  - `facet_tex_gen.py`: rejected non-finite `--metallic` values cleanly and wrapped `--batch-all` in `try/except (OSError, ValueError)` JSON error handling.
+  - `facet_xml.py`: rejected directory output paths and replaced hardcoded `.gemtmp` writes with `tempfile.mkstemp()` + failure cleanup (prevents swarm write collisions).
 - **Shader emitter clamping/comment safety & `facet-game-opt` detection/temp-file fixes (`emit.rs`, `facet_game_opt.py`):**
   - `emit.rs`: sanitized `prog.header.id` via `c_comment_safe()` in `emit_wgsl`, `emit_glsl_vert`, and `emit_glsl_frag` (prevents newline comment breakout), and clamped `rough` (`[0, 1]`), `metal` (`[0, 1]`), and `expos` (`[0, 16]`) to prevent negative `pow()` exponents (NaN/UB in WGSL & GLSL ES 3.00). Added unit test `test_shader_emit_clamps_params_and_sanitizes_comment` (`30/30` `facet-core` tests passing).
   - `facet_game_opt.py`: narrowed RDR2 auto-detection from substring `"rage"` (which false-matched `"storage"`, `"average"`, `"coverage"`, `"garage"`) to `"rage__fwui"`, case-insensitive `"treetessellation"`, and `"ksettingapi_vulkan"`; replaced hardcoded `.gemtmp` writes with `tempfile.mkstemp()` (avoids swarm write collisions) with cleanup on failure, and rejected directory paths for `--write-optimized`.

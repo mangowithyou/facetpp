@@ -7,6 +7,7 @@ import json
 import os
 import shutil
 import sys
+import tempfile
 import xml.etree.ElementTree as ET
 
 
@@ -30,10 +31,22 @@ def _load_xml(path: str) -> tuple[ET.ElementTree, str]:
 
 
 def _save_xml(tree: ET.ElementTree, dest: str, enc: str) -> None:
-    os.makedirs(os.path.dirname(os.path.abspath(dest)) or ".", exist_ok=True)
-    tmp = dest + ".gemtmp"
-    tree.write(tmp, encoding=enc, xml_declaration=True)
-    os.replace(tmp, dest)
+    dest_abs = os.path.abspath(dest)
+    if os.path.isdir(dest_abs):
+        raise ValueError(f"output path is a directory: {dest_abs}")
+    parent = os.path.dirname(dest_abs) or "."
+    os.makedirs(parent, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=parent, prefix=".facet_xml_")
+    try:
+        with os.fdopen(fd, "wb") as f:
+            tree.write(f, encoding=enc, xml_declaration=True)
+        os.replace(tmp, dest_abs)
+    except Exception:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def _flatten(elem: ET.Element, prefix: str = "", out: dict | None = None) -> dict:
