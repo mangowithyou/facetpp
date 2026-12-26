@@ -1,6 +1,8 @@
 # Changelog
 
 ## Unreleased (main)
+- **Checker validation & auto-patch accuracy (`checker.rs`):**
+  - Prevented `ep` from proposing an invalid auto-patch that adds an unrecognized column name to `E`; reported `E_ECS_UNKNOWN` consistently for `eg`, `ek`, and `ec`; rejected negative `lk` budgets; validated finite floats on `gl` and `gc`; rejected non-positive `chunk_size`/`lod_levels`/`vram_mb` and negative `grid_r` on `gd` (and capped `needed` against `i32::MAX`).
 - **Breakable-prop template physics/re-entrancy fixes & prompt sync (`skill/facetpp/scripts/templates/*`, `adapters/SYSTEM_PROMPT.md`):**
   - `breakable_prop.gd`: eliminated non-uniform `RigidBody3D.scale` (applies `chunk_size` to `BoxShape3D` and fallback mesh instead), hoisted shared debris `BoxMesh` out of the spawn loop, and guarded `current_scene == null`.
   - `BreakableProp.cs`: skipped self child colliders via `c.attachedRigidbody == _rb`, switched to `GetComponentInParent<BreakableProp>()`, and added explosion distance falloff matching Godot.

@@ -266,4 +266,34 @@ mod tests {
         assert!(frag.contains("mix(128.0, 4.0, 1.000)) * 0.080"));
         assert!(frag.contains("* 16.000;"));
     }
+
+    #[test]
+    fn test_checker_r44_guards_lk_ep_ecs_gl_gc_gd() {
+        let src = concat!(
+            "m r44 1 1\n",
+            "A 0 65536 1\n",
+            "lk 0 -10\n",
+            "E 0 4 0 1 p\n",
+            "k 0 u 0\n",
+            "k 1 f 1.0\n",
+            "ep 0 0 z 1\n",
+            "eg 2 99 0 p\n",
+            "ek 99 0\n",
+            "ec 3 99\n",
+            "gl 0 0 nan 1.0 2.0 1.0\n",
+            "gc 0.0 0.0 10.0 0.0 0.0 0.0 inf 0.1 100.0\n",
+            "gd 0 0 -1 0 0\n",
+        );
+        let diags = compile_source("r44.fpp", src).expect_err("expected checker errors");
+        assert!(diags.iter().any(|d| d.op == "lk" && d.err == "E_ARENA_OOB"));
+        let ep_d = diags.iter().find(|d| d.op == "ep").expect("ep diag");
+        assert_eq!(ep_d.err, "E_ECS_COL");
+        assert!(ep_d.patch.is_none(), "invalid col must not emit broken E auto-patch");
+        assert!(diags.iter().any(|d| d.op == "eg" && d.err == "E_ECS_UNKNOWN"));
+        assert!(diags.iter().any(|d| d.op == "ek" && d.err == "E_ECS_UNKNOWN"));
+        assert!(diags.iter().any(|d| d.op == "ec" && d.err == "E_ECS_UNKNOWN"));
+        assert!(diags.iter().any(|d| d.op == "gl" && d.err == "E_SHADER_PARAM"));
+        assert!(diags.iter().any(|d| d.op == "gc" && d.err == "E_SHADER_PARAM"));
+        assert!(diags.iter().any(|d| d.op == "gd" && d.err == "E_VRAM_BUDGET"));
+    }
 }

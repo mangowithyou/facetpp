@@ -87,8 +87,8 @@ After installing a `.deb`, `.rpm`, `.pkg`, or `.exe`, run `facetpp-setup` to aut
 | Binary (Legacy Alias) | Purpose |
 |---|---|
 | `facetc` (`gemc`) | Flat-SSA `.fpp`/`.gpp` compiler, deterministic VM, self-healing JSON diagnostics + `patch`, `outline`, `fmt [--check]`, `stats`, `disasm`, `doc --json`, `.gemb` / `.gwasm` / C11 / WGSL / GLSL / SVG emission, and `ffmpeg` video render |
-| `facet-vision` (`gem-vision`) | Headless image histogram/NaN/exposure inspection, frame diffs, and OBJ manifold/topology checks |
-| `facet-lift` (`gem-lift`) | Transpiler lifting JS/Three.js, Python, GDScript, C#, Unreal C++ (`.cpp`/`.h`), Rust Bevy/`wgpu`, WGSL, and Blender `bpy` snippets to canonical `.fpp`/`.gpp` |
+| `facet-vision` (`gem-vision`) | Headless image histogram/NaN/exposure inspection (`.ppm`, `.png`, `.jpg`, `.webp`, `.bmp`, `.tga`, incl. 16-bit P6 PPM), frame diffs, and OBJ manifold/topology checks |
+| `facet-lift` (`gem-lift`) | Transpiler lifting JS/Three.js, Python, GDScript, `.tscn`, C#, Unreal C++ (`.cpp`/`.h`), Rust Bevy/`wgpu`, WGSL/GLSL/HLSL/USF shaders, and Blender `bpy` snippets to canonical `.fpp`/`.gpp` |
 | `facet-ipc` (`gem-ipc`) | Capability-gated local IPC (`loopback` Unix sockets on POSIX, `tcp-loopback` on all OSes, and built-in WebSocket server) |
 | `facet-mcp` (`gem-mcp`) | Zero-dependency JSON-RPC 2.0 stdio MCP server exposing **17** `facet_*` tools (also dispatches legacy `gem_*` tool names) |
 

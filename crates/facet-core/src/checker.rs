@@ -222,8 +222,18 @@ pub fn check_and_build(file: &str, stmts: Vec<RawStmt>) -> Result<Program, Vec<D
                     continue;
                 }
                 if let (Some(aid), Some(b)) = (s.args[0].as_i64(), s.args[1].as_i64()) {
-                    if let Some(a) = arenas.iter_mut().find(|a| a.id == aid as u32) {
-                        a.budget_bytes = Some(b.max(0) as usize);
+                    if b < 0 {
+                        diags.push(diag_err(
+                            file,
+                            s,
+                            "E_ARENA_OOB",
+                            vec![("arena".into(), aid)],
+                            format!("budget={}", b),
+                            "budget>=0".into(),
+                            None,
+                        ));
+                    } else if let Some(a) = arenas.iter_mut().find(|a| a.id == aid as u32) {
+                        a.budget_bytes = Some(b as usize);
                     } else {
                         diags.push(diag_err(
                             file,
@@ -1641,7 +1651,7 @@ pub fn check_and_build(file: &str, stmts: Vec<RawStmt>) -> Result<Program, Vec<D
                 if let Some(t) = ecs_tables.iter().find(|t| t.id == tid) {
                     if !t.cols.contains(&col_ch) {
                         let new_cols: Vec<String> = t.cols.iter().chain(std::iter::once(&col_ch)).map(|c| c.to_string()).collect();
-                        let patch = if t.cols.len() < 16 {
+                        let patch = if t.cols.len() < 16 && col_type(col_ch).is_some() {
                             Some(Patch {
                                 kind: "replace_line".into(),
                                 line: t.line,
@@ -1723,6 +1733,16 @@ pub fn check_and_build(file: &str, stmts: Vec<RawStmt>) -> Result<Program, Vec<D
                             None,
                         ));
                     }
+                } else {
+                    diags.push(diag_err(
+                        file,
+                        s,
+                        "E_ECS_UNKNOWN",
+                        vec![("table".into(), tid as i64)],
+                        format!("table={}", tid),
+                        "declared_table".into(),
+                        None,
+                    ));
                 }
                 regs.insert(
                     dst,
@@ -1765,7 +1785,19 @@ pub fn check_and_build(file: &str, stmts: Vec<RawStmt>) -> Result<Program, Vec<D
                     diags.push(d);
                     continue;
                 }
+                let tid = s.args[0].as_i64().unwrap_or(0) as u32;
                 let eid = s.args[1].as_i64().unwrap_or(0) as u32;
+                if !ecs_tables.iter().any(|t| t.id == tid) {
+                    diags.push(diag_err(
+                        file,
+                        s,
+                        "E_ECS_UNKNOWN",
+                        vec![("table".into(), tid as i64)],
+                        format!("table={}", tid),
+                        "declared_table".into(),
+                        None,
+                    ));
+                }
                 let _ = check_reg_live(eid, s, &regs, &arena_epoch, &mut diags);
             }
             "ec" => {
@@ -1774,6 +1806,18 @@ pub fn check_and_build(file: &str, stmts: Vec<RawStmt>) -> Result<Program, Vec<D
                     continue;
                 }
                 let dst = s.args[0].as_i64().unwrap_or(0) as u32;
+                let tid = s.args[1].as_i64().unwrap_or(0) as u32;
+                if !ecs_tables.iter().any(|t| t.id == tid) {
+                    diags.push(diag_err(
+                        file,
+                        s,
+                        "E_ECS_UNKNOWN",
+                        vec![("table".into(), tid as i64)],
+                        format!("table={}", tid),
+                        "declared_table".into(),
+                        None,
+                    ));
+                }
                 regs.insert(
                     dst,
                     RegInfo {
@@ -1874,6 +1918,21 @@ pub fn check_and_build(file: &str, stmts: Vec<RawStmt>) -> Result<Program, Vec<D
                     diags.push(d);
                     continue;
                 }
+                for i in 2..6 {
+                    if let Some(v) = s.args[i].as_f64() {
+                        if !v.is_finite() {
+                            diags.push(diag_err(
+                                file,
+                                s,
+                                "E_SHADER_PARAM",
+                                vec![("light".into(), s.args[0].as_i64().unwrap_or(0))],
+                                format!("arg{}={}", i, v),
+                                "finite_float".into(),
+                                None,
+                            ));
+                        }
+                    }
+                }
                 lights.push(LightDecl {
                     id: s.args[0].as_i64().unwrap_or(0) as u32,
                     kind: s.args[1].as_i64().unwrap_or(0) as u8,
@@ -1889,6 +1948,21 @@ pub fn check_and_build(file: &str, stmts: Vec<RawStmt>) -> Result<Program, Vec<D
                 if let Some(d) = check_arity(file, s, 9, 9) {
                     diags.push(d);
                     continue;
+                }
+                for i in 0..9 {
+                    if let Some(v) = s.args[i].as_f64() {
+                        if !v.is_finite() {
+                            diags.push(diag_err(
+                                file,
+                                s,
+                                "E_SHADER_PARAM",
+                                vec![],
+                                format!("arg{}={}", i, v),
+                                "finite_float".into(),
+                                None,
+                            ));
+                        }
+                    }
                 }
                 camera = Some((
                     [
@@ -1929,10 +2003,24 @@ pub fn check_and_build(file: &str, stmts: Vec<RawStmt>) -> Result<Program, Vec<D
                     lod_levels: s.args[3].as_i64().unwrap_or(3) as i32,
                     vram_mb: s.args[4].as_i64().unwrap_or(64) as i32,
                 };
+                if sd.chunk_size <= 0 || sd.grid_r < 0 || sd.lod_levels <= 0 || sd.vram_mb <= 0 {
+                    diags.push(diag_err(
+                        file,
+                        s,
+                        "E_VRAM_BUDGET",
+                        vec![("arena".into(), sd.arena_id as i64)],
+                        format!(
+                            "chunk={} grid_r={} lod={} vram_mb={}",
+                            sd.chunk_size, sd.grid_r, sd.lod_levels, sd.vram_mb
+                        ),
+                        "chunk>0 grid_r>=0 lod>0 vram_mb>0".into(),
+                        None,
+                    ));
+                }
                 let est = sd.estimate_vram_mb();
                 let budget = sd.vram_mb as f64;
-                if est > budget {
-                    let needed = est.ceil() as i32;
+                if sd.vram_mb > 0 && est > budget {
+                    let needed = est.ceil().min(i32::MAX as f64) as i32;
                     diags.push(diag_err(
                         file,
                         s,
