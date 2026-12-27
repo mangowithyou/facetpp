@@ -79,8 +79,11 @@ def make_lofted_tube(name: str, rings: list[tuple[Vector, float, float]], segs: 
             bm.faces.new((a[s], a[ns], b[ns], b[s]))
 
     if cap_ends and loops:
-        bmesh.ops.contextual_create(bm, geom=loops[0])
-        bmesh.ops.contextual_create(bm, geom=loops[-1])
+        c0 = bmesh.ops.contextual_create(bm, geom=loops[0])
+        c1 = bmesh.ops.contextual_create(bm, geom=loops[-1])
+        cap_faces = [f for f in (c0.get("faces", []) + c1.get("faces", [])) if len(f.verts) > 4]
+        if cap_faces:
+            bmesh.ops.poke(bm, faces=cap_faces)
 
     bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
     mesh = bpy.data.meshes.new(name)
@@ -352,6 +355,145 @@ def make_textured_pbr_mat(name: str, preset: str = "fabric", base_hex: str | Non
     # Keep active image node on albedo so Workbench TEXTURE shading displays it nicely
     nt.nodes.active = tex_alb
     return mat
+
+
+def audit_mesh_topology(obj, allow_open_boundaries: bool = True) -> dict:
+    """Inspect a mesh object for n-gons, interior non-manifold edges, degenerate faces, UVs & transforms."""
+    if obj.type != 'MESH':
+        return {"ok": False, "err": f"{obj.name} is not a mesh"}
+    me = obj.data
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    bm.edges.ensure_lookup_table()
+    bm.faces.ensure_lookup_table()
+    bm.verts.ensure_lookup_table()
+
+    tris = sum(1 for f in bm.faces if len(f.verts) == 3)
+    quads = sum(1 for f in bm.faces if len(f.verts) == 4)
+    ngons = sum(1 for f in bm.faces if len(f.verts) > 4)
+    degenerate = sum(1 for f in bm.faces if f.calc_area() <= 1e-9)
+    boundary_edges = sum(1 for e in bm.edges if len(e.link_faces) == 1)
+    non_manifold_edges = sum(1 for e in bm.edges if len(e.link_faces) > 2 or (e.is_wire))
+    isolated_verts = sum(1 for v in bm.verts if not v.link_edges)
+    bm.free()
+
+    s = obj.scale
+    r = obj.rotation_euler
+    neg_scale = (s.x < 0.0 or s.y < 0.0 or s.z < 0.0)
+    unapplied = (
+        abs(s.x - 1.0) > 1e-4 or abs(s.y - 1.0) > 1e-4 or abs(s.z - 1.0) > 1e-4
+        or abs(r.x) > 1e-4 or abs(r.y) > 1e-4 or abs(r.z) > 1e-4
+    )
+    has_uv = bool(me.uv_layers)
+
+    issues = []
+    if ngons > 0:
+        issues.append(f"{ngons} n-gon face(s)")
+    if non_manifold_edges > 0:
+        issues.append(f"{non_manifold_edges} interior/wire non-manifold edge(s)")
+    if not allow_open_boundaries and boundary_edges > 0:
+        issues.append(f"{boundary_edges} open boundary edge(s)")
+    if degenerate > 0:
+        issues.append(f"{degenerate} degenerate zero-area face(s)")
+    if neg_scale:
+        issues.append("negative object scale")
+    if unapplied:
+        issues.append("unapplied rotation or scale")
+    if not has_uv:
+        issues.append("missing UV map")
+
+    return {
+        "ok": len(issues) == 0,
+        "name": obj.name,
+        "tris": tris,
+        "quads": quads,
+        "ngons": ngons,
+        "total_tris": tris + quads * 2 + max(0, ngons * 3),
+        "boundary_edges": boundary_edges,
+        "non_manifold_edges": non_manifold_edges,
+        "degenerate_faces": degenerate,
+        "isolated_verts": isolated_verts,
+        "has_uv": has_uv,
+        "unapplied_transform": unapplied,
+        "negative_scale": neg_scale,
+        "issues": issues,
+    }
+
+
+def normalize_shared_transform(objs: list, target_height: float | None = None, ground_z0: bool = True, center_xy: bool = True) -> dict:
+    """Apply ONE shared affine transform across a group of meshes (e.g., high/low bake pair)
+    so baking rays stay perfectly aligned. Refuses objects with active armatures or shape keys.
+    """
+    meshes = [o for o in objs if o and o.type == 'MESH']
+    if not meshes:
+        return {"ok": False, "err": "no meshes supplied"}
+    for o in meshes:
+        if any(m.type == 'ARMATURE' for m in o.modifiers):
+            return {"ok": False, "err": f"{o.name} has an Armature modifier; normalize before rigging"}
+        if o.data.shape_keys and o.data.shape_keys.key_blocks:
+            return {"ok": False, "err": f"{o.name} has shape keys; normalize before authoring shape keys"}
+        if o.scale.x < 0.0 or o.scale.y < 0.0 or o.scale.z < 0.0:
+            return {"ok": False, "err": f"{o.name} has negative scale; fix and recalc normals first"}
+
+    mn = Vector((1e9, 1e9, 1e9))
+    mx = Vector((-1e9, -1e9, -1e9))
+    for o in meshes:
+        for c in o.bound_box:
+            wc = o.matrix_world @ Vector(c)
+            mn.x = min(mn.x, wc.x); mn.y = min(mn.y, wc.y); mn.z = min(mn.z, wc.z)
+            mx.x = max(mx.x, wc.x); mx.y = max(mx.y, wc.y); mx.z = max(mx.z, wc.z)
+
+    cur_h = max(mx.z - mn.z, 1e-5)
+    scale_f = (float(target_height) / cur_h) if (target_height and target_height > 0.0) else 1.0
+    cx = (mn.x + mx.x) * 0.5 if center_xy else 0.0
+    cy = (mn.y + mx.y) * 0.5 if center_xy else 0.0
+    cz = mn.z if ground_z0 else 0.0
+
+    xf = Matrix.Scale(scale_f, 4) @ Matrix.Translation(Vector((-cx, -cy, -cz)))
+    for o in meshes:
+        o.matrix_world = xf @ o.matrix_world
+
+    bpy.ops.object.select_all(action='DESELECT')
+    for o in meshes:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = meshes[0]
+    bpy.ops.object.transform_apply(location=False, rotation=True, scale=True)
+    return {"ok": True, "scale": round(scale_f, 6), "offset": [round(-cx, 5), round(-cy, 5), round(-cz, 5)], "objects": [o.name for o in meshes]}
+
+
+def setup_agx_studio_lights(center=(0.0, 0.0, 0.9), radius: float = 1.2) -> dict:
+    """Configure anti-bleaching AgX color management + soft 3-point Area Lights (Key/Fill/Rim)
+    for inspecting skin tones, cloth, and PBR materials without point-light highlight clipping.
+    """
+    sc = bpy.context.scene
+    try:
+        sc.view_settings.view_transform = 'AgX'
+        sc.view_settings.look = 'AgX - Medium High Contrast'
+    except Exception:
+        try:
+            sc.view_settings.view_transform = 'Standard'
+        except Exception:
+            pass
+    sc.view_settings.exposure = 0.0
+    ctr = Vector(center)
+    r = max(0.3, float(radius))
+    specs = [
+        ("StudioKey",  (r * 1.6, -r * 1.9, r * 1.4), 18.0 * (r * r), r * 1.1, (1.0, 0.96, 0.92)),
+        ("StudioFill", (-r * 1.9, -r * 1.3, r * 0.9), 9.0 * (r * r), r * 1.5, (0.90, 0.95, 1.0)),
+        ("StudioRim",  (0.0, r * 2.1, r * 1.6),      22.0 * (r * r), r * 1.2, (0.95, 0.97, 1.0)),
+    ]
+    created = []
+    for lname, off, power, size, col in specs:
+        ld = bpy.data.lights.new(lname, type='AREA')
+        ld.energy = power
+        ld.size = size
+        ld.color = col
+        lo = bpy.data.objects.new(lname, ld)
+        lo.location = ctr + Vector(off)
+        lo.rotation_euler = (ctr - lo.location).to_track_quat('-Z', 'Y').to_euler()
+        sc.collection.objects.link(lo)
+        created.append(lname)
+    return {"view_transform": sc.view_settings.view_transform, "look": sc.view_settings.look, "lights": created}
 
 
 def finalize_and_export(out_dir: str, name: str, draco: bool = False):

@@ -1,6 +1,10 @@
 # Changelog
 
 ## Unreleased (main)
+- **AAA rigging twist bones, weight/topology validators & AgX studio lighting (`facet_rig_kit.py`, `facet_blender_hero_kit.py`, skill guides):**
+  - `facet_rig_kit.py`: added platform bone/influence constants (`MOBILE_MAX_BONES=75`, `PC_MAX_BONES=128`, `MAX_INFLUENCES_MOBILE=4`, `WEIGHT_PRUNE_EPS=0.01`), `prepare_bind_pose()`, configurable `ForearmTwist_*`/`ThighTwist_*` bones with cycle-free local-Y `Copy Rotation` constraints and smooth axial twist-weight redistribution (`_redistribute_twist_weights`), `GLOBAL_POS_Z` bone roll normalization, non-deform `Root`/`ArmRoot`/socket bones, pure-Python headless `clean_and_normalize_weights()`, zero-n-gon poked capsule caps, and `validate_rig()` (bone budgets, transforms, negative scale, unweighted/over-influenced/unnormalized verts, sparse bones, and Blender 5.x layered Action loop-endpoint checks).
+  - `facet_blender_hero_kit.py`: poked lofted end caps (`ngons == 0`), added `audit_mesh_topology()` (n-gons, separated boundary vs interior non-manifold edges, degenerate faces, isolated verts, UV & transform checks), `normalize_shared_transform()` (single affine transform for high/low bake pairs), and `setup_agx_studio_lights()` (`AgX - Medium High Contrast` + soft Key/Fill/Rim area lights).
+  - Updated `rigging_and_fps_viewmodel_guide.md` and `modeling_and_materials_guide.md` with AAA orientation, twist, weight-hygiene, engine joint-limit, Duchenne facial rig, conservative mesh cleanup, UV preservation, naming/LOD/POT, and AgX lighting rules.
 - **Shader `atan2(0,0)` guard & cross-platform `facet-doctor --deep` checks (`facet_shader_gen.py`, `facet_doctor.py`):**
   - `facet_shader_gen.py`: guarded `atan`/`atan2(p.x, -p.y)` in `charging_glow_ring` with `d > 1e-4` across Godot, Unity, WGSL, and Unreal backends to prevent undefined/NaN pixels at the ring center.
   - `facet_doctor.py`: switched `facet_ipc_loopback` deep check to cross-platform `tcp-loopback` (Windows + POSIX) and added a `facet_mcp_tools` JSON-RPC `tools/list` probe.
